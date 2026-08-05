@@ -1,0 +1,91 @@
+// summary.mjs — the Concall → Family-Office summary feed's read-model.
+//
+// buildConcallSummary(rep) is a PURE, derived projection of a finished report into the compact
+// per-company card the central Family-Office dashboard pulls from GET /api/summary. It is NOT part
+// of the report contract (public/data/report.schema.json is unchanged) — it is a v1 view over the
+// report, attached to each library card at publish time (pipeline/kv-put.mjs) and served on the
+// wire by the Worker (worker/index.js).
+//
+// It must tolerate a partial/empty report (even `{}`) without ever throwing: every field null-fills
+// when its source path is missing, and `tags` degrades to []. No I/O.
+
+const MAX_NOTE = 280; // verdict_note hard cap (chars) — a sentence or two, safe for a feed card.
+
+/** Coerce anything to an array (a missing/malformed field degrades to []) so `.map`/`[0]` are safe. */
+const arr = (v) => (Array.isArray(v) ? v : []);
+
+/** Null-safe hard length cap (no ellipsis): null passes through, non-strings are stringified. */
+function capChars(v, n) {
+  return v == null ? null : String(v).slice(0, n);
+}
+
+/** concall.classification[].tag, first 6 — tolerant of a missing array or null/odd entries. */
+function tagsOf(concall) {
+  return arr(concall.classification).map((c) => (c == null ? null : c.tag ?? null)).slice(0, 6);
+}
+
+/** First tag naming a beat/miss/in-line result, normalised to a fixed label; else null. */
+function resultOf(concall) {
+  for (const t of tagsOf(concall)) {
+    if (typeof t !== "string" || !/beat|miss|in[- ]?line/i.test(t)) continue;
+    if (/beat/i.test(t)) return "Beat";
+    if (/miss/i.test(t)) return "Miss";
+    return "In-line";
+  }
+  return null;
+}
+
+/** The headline guidance line: prefer the first HARD item carrying a value, else the first item. */
+function guidanceHeadlineOf(concall) {
+  const g = arr(concall.guidance);
+  if (!g.length) return null;
+  const pick = g.find((x) => x && x.type === "hard" && x.value != null) || g[0];
+  if (!pick) return null;
+  return {
+    metric: pick.metric ?? null,
+    horizon: pick.horizon ?? null,
+    value: pick.value ?? pick.statement ?? null,
+    type: pick.type ?? null,
+  };
+}
+
+/** The single strongest catalyst: a fired thesis trigger, else the first expansion flag, else null. */
+function topCatalystOf(concall) {
+  const fired = arr(concall.thesis_triggers).find((t) => t && t.flag === "Yes");
+  if (fired) return { trigger: fired.trigger ?? null };
+  const flag = arr(concall.expansion_flags)[0];
+  if (flag) return { metric: flag.metric ?? null, yoy_delta: flag.yoy_delta ?? null };
+  return null;
+}
+
+/**
+ * Project a finished report into the v1 Family-Office summary card. Pure; never throws, even on `{}`.
+ * `partial` is threaded in from the publish step (true when some best-effort fields were blanked).
+ */
+export function buildConcallSummary(rep, { partial = false } = {}) {
+  const r = rep || {};
+  const meta = r.meta || {};
+  const concall = r.concall || {};
+  const slug = meta.slug ?? null;
+
+  return {
+    slug,
+    company: meta.company ?? null,
+    ticker: meta.ticker ?? null,
+    sector: r.about?.sector ?? null,
+    quarter: meta.quarter ?? null,
+    quarter_confirmed: meta.quarter_confirmed ?? null,
+    generated_at: meta.generated_at ?? null,
+    transcript_available: meta.transcript_available ?? null,
+    verdict: r.next_steps?.conviction ?? null,
+    verdict_note: capChars(r.next_steps?.conviction_note ?? null, MAX_NOTE),
+    headline: arr(r.key_takeaways)[0] ?? null,
+    tags: tagsOf(concall),
+    result: resultOf(concall),
+    guidance_headline: guidanceHeadlineOf(concall),
+    top_catalyst: topCatalystOf(concall),
+    top_risk: arr(concall.risks)[0]?.risk ?? null,
+    partial: !!partial,
+    report_path: slug ? `#/report/${slug}` : null,
+  };
+}

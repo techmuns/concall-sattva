@@ -69,6 +69,7 @@ never throws.
      ├─ serves ./public via the ASSETS binding
      ├─ /api/search  →  proxies Muns (Bearer MUNS_TOKEN), filters country === "India"
      ├─ /api/reports →  REPORTS.list("report-meta:*") + reads each card, newest first
+     ├─ /api/summary →  same cards, projects each card's `summary` → the Family-Office feed
      ├─ /api/report  →  reads KV; freshness cache; in-flight de-dup; done-gate vs KV lag
      └─ /api/analyze →  server-derives the slug, then workflow_dispatch (GITHUB_TOKEN)
      │
@@ -82,9 +83,9 @@ never throws.
      ▼
   Cloudflare KV (namespace REPORTS)
      │  report:<slug>       the report JSON          status:<slug>   {state,stage,generated_at,…}
-     │  report-meta:<slug>  one library card per run
+     │  report-meta:<slug>  one library card per run (+ a derived `summary` for /api/summary)
      ▲
-     └── Worker reads on GET /api/report + /api/reports   (the Worker never writes KV)
+     └── Worker reads on GET /api/report + /api/reports + /api/summary (the Worker never writes KV)
 ```
 
 The Worker is the **only** thing the browser talks to; the Action is the **only** thing that writes
@@ -123,12 +124,50 @@ visible gap. Every degraded field is logged in the Action and never silently fak
 Canonical slug = `slugify(ticker)` (server-derived) so one stock maps to exactly one KV key,
 regardless of how its name is typed — and a client can never poison another company’s cache.
 
+## Family-Office feed — `GET /api/summary` (integration contract)
+
+The contract a **central Family-Office dashboard (the "OS")** pulls to show a per-company concall
+summary, each item linking back into this app. It is a **derived, read-only projection** of the
+report — **not** part of the report contract (`public/data/report.schema.json` is unchanged). The
+`summary` object is built at publish time (`pipeline/lib/summary.mjs` → `buildConcallSummary`) and
+stored on each `report-meta:<slug>` card; the Worker projects those cards to the wire
+(`summariesFromCards`). CORS is `*` — the OS calls it cross-origin.
+
+- `GET /api/summary` → `{ ok: true, version: 1, count: <n>, summaries: [ … ] }` (all companies, newest first)
+- `GET /api/summary?slug=<slug>` → `{ ok: true, version: 1, summary: { … } }` (one; `404 { ok:false, error:"not found" }` if absent)
+
+Each **summary** item (v1):
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `slug` | string | canonical company key (drill-down target) |
+| `company`, `ticker` | string \| null | identity |
+| `sector` | string \| null | `about.sector` |
+| `quarter`, `quarter_confirmed` | string \| null, bool \| null | the analysed quarter and whether it was confirmed |
+| `generated_at` | ISO string \| null | when the report was produced (feed is sorted by this, newest first) |
+| `transcript_available` | bool \| null | false = deck-only quarter |
+| `verdict` | `"Buy-watch"` \| `"Hold-watch"` \| `"Avoid-watch"` \| null | the conviction |
+| `verdict_note` | string \| null | the conviction rationale, capped at 280 chars |
+| `headline` | string \| null | the single top takeaway |
+| `tags` | string[] | up to 6 concall classification tags |
+| `result` | `"Beat"` \| `"Miss"` \| `"In-line"` \| null | normalised from the tags |
+| `guidance_headline` | `{ metric, horizon, value, type }` \| null | the headline guidance line (prefers a hard number) |
+| `top_catalyst` | `{ trigger }` \| `{ metric, yoy_delta }` \| null | the strongest fired trigger, else the first expansion flag |
+| `top_risk` | string \| null | the first concall risk |
+| `partial` | bool | some best-effort fields were unavailable and left blank |
+| `report_path` | string \| null | `#/report/<slug>` — the in-app drill-down |
+
+**Drill-down:** the OS opens a company by combining this dashboard's origin with the item's
+`report_path` — `<this-dashboard-origin>/#/report/<slug>` (equivalently `origin + report_path`). This
+app already routes that hash on load (`public/js/app.js` → `parseReportHash`), rendering the report
+directly or falling back to its landing screen if the slug is unknown.
+
 ## Repo layout
 
 ```
 wrangler.jsonc                     Worker + static-assets config (ASSETS binding, REPORTS KV, vars)
-worker/index.js                    Worker: /api/* routes (search/reports/analyze/report) + assets
-worker/test/                       offline suites: worker.test.mjs, analyze.test.mjs, export.test.mjs
+worker/index.js                    Worker: /api/* routes (search/reports/summary/analyze/report) + assets
+worker/test/                       offline suites: worker · analyze · export · provenance · summary
 public/
   index.html                       three-screen shell + brand styles (Sattva Family Office)
   js/app.js                        router · landing/search/library · loading/poll/resume · report mount
@@ -144,6 +183,7 @@ public/
 pipeline/                          Node ESM pipeline (fetch → extract → research → verify → model)
   kv-put.mjs                       publishes report / progress / error + per-slug library card to KV
   lib/kv.mjs                       CF KV REST helpers (the Action’s only KV writer)
+  lib/summary.mjs                  buildConcallSummary — the derived /api/summary read-model (pure)
 ```
 
 ## Local development

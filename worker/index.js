@@ -9,6 +9,7 @@
  *   GET  /api/search?q=…     → { results:[{ticker,name,sector,country}] }  (Muns proxy, India only)
  *   GET  /api/universe       → company universe list (public/data/universe.json)  (search fallback)
  *   GET  /api/reports        → { reports:[…] } — the saved-runs library, newest first
+ *   GET  /api/summary        → { version, count, summaries:[…] } — Family-Office feed (one via ?slug=)
  *   POST /api/analyze        → { status: "done"|"queued"|"running"|"error" }
  *   GET  /api/report?slug=…  → { status, stage?, report? }
  *   (anything else)          → env.ASSETS.fetch(request)
@@ -163,6 +164,17 @@ export function sortReports(list) {
   return (Array.isArray(list) ? list.slice() : []).sort((a, b) => String(b && b.generated_at || "").localeCompare(String(a && a.generated_at || "")));
 }
 
+/**
+ * Project the per-slug library cards into the Family-Office summary feed: drop any card without a
+ * `.summary` (older cards written before the field existed), newest-first by generated_at, and return
+ * the bare summary objects. Pure — the derived shape itself is built at publish time
+ * (pipeline/lib/summary.mjs); this only selects, sorts, and unwraps.
+ */
+export function summariesFromCards(cards) {
+  const summaries = (Array.isArray(cards) ? cards : []).filter((c) => c && c.summary).map((c) => c.summary);
+  return sortReports(summaries);
+}
+
 // ── GET /api/search?q=… — Muns stock search, proxied so MUNS_TOKEN stays server-side ──
 async function handleSearch(env, url) {
   const q = (url.searchParams.get("q") || "").trim();
@@ -181,10 +193,10 @@ async function handleSearch(env, url) {
   }
 }
 
-// ── GET /api/reports — the saved-runs library (newest first) ──
-// Aggregates the per-slug `report-meta:<slug>` cards (race-free writes) rather than a shared array.
-async function handleReports(env) {
-  if (!env.REPORTS || !env.REPORTS.list) return json({ ok: true, reports: [] });
+// List every per-slug `report-meta:<slug>` library card (race-free writes; no shared array). Shared
+// by /api/reports (the saved-runs library) and /api/summary (the Family-Office feed).
+async function listReportCards(env) {
+  if (!env.REPORTS || !env.REPORTS.list) return [];
   const out = [];
   let cursor;
   do {
@@ -192,7 +204,27 @@ async function handleReports(env) {
     for (const k of page.keys || []) { const e = await kvJson(env, k.name); if (e) out.push(e); }
     cursor = page.list_complete ? null : page.cursor;
   } while (cursor);
-  return json({ ok: true, reports: sortReports(out) });
+  return out;
+}
+
+// ── GET /api/reports — the saved-runs library (newest first) ──
+async function handleReports(env) {
+  return json({ ok: true, reports: sortReports(await listReportCards(env)) });
+}
+
+// ── GET /api/summary — the Family-Office feed: derived per-company concall summaries ──
+// All companies newest-first, or one by ?slug=. A read-only, cross-origin projection of each library
+// card's `summary` field (attached at publish time). The OS drills in via origin + summary.report_path.
+async function handleSummary(env, url) {
+  const summaries = summariesFromCards(await listReportCards(env));
+  const slugParam = url.searchParams.get("slug");
+  if (slugParam !== null) {
+    const slug = slugify(slugParam);
+    const summary = summaries.find((s) => s && s.slug === slug);
+    if (!summary) return json({ ok: false, error: "not found" }, 404);
+    return json({ ok: true, version: 1, summary });
+  }
+  return json({ ok: true, version: 1, count: summaries.length, summaries });
 }
 
 /**
@@ -277,6 +309,7 @@ async function handleApi(env, request, url) {
     if (url.pathname === "/api/search" && request.method === "GET") return await handleSearch(env, url);
     if (url.pathname === "/api/universe" && request.method === "GET") return await handleUniverse(env, request);
     if (url.pathname === "/api/reports" && request.method === "GET") return await handleReports(env);
+    if (url.pathname === "/api/summary" && request.method === "GET") return await handleSummary(env, url);
     if (url.pathname === "/api/analyze" && request.method === "POST") return await handleAnalyze(env, request);
     if (url.pathname === "/api/report" && request.method === "GET") return await handleReport(env, request, url);
     return json({ ok: false, error: "not found" }, 404);
@@ -295,4 +328,4 @@ export default {
 };
 
 // Exported for offline unit tests (worker/test/worker.test.mjs). Not used by the runtime.
-export const __test = { slugify, isFresh, isInFlight, isStatusStale, munsToResults, sortReports, FRESH_DAYS, STALE_STATUS_MS };
+export const __test = { slugify, isFresh, isInFlight, isStatusStale, munsToResults, sortReports, summariesFromCards, FRESH_DAYS, STALE_STATUS_MS };

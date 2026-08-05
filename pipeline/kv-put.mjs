@@ -17,6 +17,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { kvPut, kvConfigured } from "./lib/kv.mjs";
 import { log } from "./lib/util.mjs";
+import { buildConcallSummary } from "./lib/summary.mjs";
 
 const OUT_ROOT = fileURLToPath(new URL("./out/", import.meta.url));
 
@@ -35,9 +36,10 @@ async function findReportJson() {
  * Write this run's library card under its OWN key (report-meta:<slug>) — no read-modify-write of a
  * shared array, so two DIFFERENT companies finishing at once can't clobber each other's entry (the
  * workflow concurrency group is per-slug, so cross-slug runs are concurrent). The Worker's
- * /api/reports lists these keys. Best-effort.
+ * /api/reports lists these keys (top-level fields), and /api/summary projects the `summary` field
+ * (a derived read-model — see pipeline/lib/summary.mjs). Best-effort.
  */
-async function writeLibraryCard(slug, rep) {
+async function writeLibraryCard(slug, rep, partial = false) {
   const entry = {
     slug,
     company: rep.meta?.company || null,
@@ -45,6 +47,7 @@ async function writeLibraryCard(slug, rep) {
     sector: rep.about?.sector || null,
     conviction: rep.next_steps?.conviction || null,
     generated_at: rep.meta?.generated_at || null,
+    summary: buildConcallSummary(rep, { partial }),
   };
   await kvPut(`report-meta:${slug}`, JSON.stringify(entry));
 }
@@ -88,7 +91,7 @@ async function main() {
       if (isPartial) { doneStatus.partial = true; doneStatus.degraded_count = Array.isArray(partial.degraded) ? partial.degraded.length : 0; }
       await kvPut(`status:${slug}`, JSON.stringify(doneStatus));
       if (isPartial) log.warn(`published PARTIAL report (${doneStatus.degraded_count} best-effort field(s) unavailable)`);
-      if (rep) { try { await writeLibraryCard(slug, rep); log.ok(`KV report-meta:${slug} written (library)`); } catch (e) { log.warn(`library card write failed (non-fatal): ${e.message}`); } }
+      if (rep) { try { await writeLibraryCard(slug, rep, isPartial); log.ok(`KV report-meta:${slug} written (library)`); } catch (e) { log.warn(`library card write failed (non-fatal): ${e.message}`); } }
       log.ok(`KV report:${slug} published (${content.length} bytes) → status done`);
     } else {
       log.err(`unknown command "${cmd}"`); process.exitCode = 1;
