@@ -4,7 +4,7 @@
   // (worker/index.js) owns /api/* and lets everything else fall through to assets.
   // No build step — vanilla ES modules, all libs via CDN.
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "sattva-concall-deep-dive",
+  "name": "concall-sattva",
   "compatibility_date": "2026-07-01",
   "main": "worker/index.js",
   "assets": {
@@ -16,12 +16,12 @@
   // GET /api/report?slug=… . `id` is the Namespace ID — NOT secret. (Owner: replace only if you
   // recreate the namespace.)
   "kv_namespaces": [
-    { "binding": "REPORTS", "id": "REPLACE_WITH_REPORTS_KV_ID" }
+    { "binding": "REPORTS", "id": "344566905cc44b35b74c820b054e9cb1" }
   ],
 
   // Plain (non-secret) vars — which repo/branch the Worker dispatches the Action against.
   "vars": {
-    "GITHUB_REPO": "<OWNER>/<NEW_REPO>",
+    "GITHUB_REPO": "techmuns/concall-sattva",
     "GITHUB_BRANCH": "main"
   }
 
