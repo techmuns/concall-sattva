@@ -234,6 +234,63 @@ function aboutSection(report) {
   return sectionCard("B · About the company", body);
 }
 
+// ── Earnings (latest reported quarter vs the year-ago quarter) ────────────────────────────────────
+const BEAT_MISS_STYLES = {
+  Beat: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Miss: "bg-rose-50 text-rose-700 ring-rose-200",
+  "In-line": "bg-slate-100 text-slate-600 ring-slate-200",
+};
+/** Beat / Miss / In-line chip; a subtle "—" when null (no signal). */
+function beatMissChip(overall) {
+  if (!overall) return `<span class="text-sm text-slate-400">—</span>`;
+  const cls = BEAT_MISS_STYLES[overall] || BEAT_MISS_STYLES["In-line"];
+  return `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${cls}">${escapeHtml(overall)}</span>`;
+}
+/** Signed 1dp percent string for a YoY number (22 → "+22.0%", -5 → "-5.0%"); null → null (renders "—"). */
+const signedPct = (v) => (typeof v === "number" && isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%` : null);
+
+/**
+ * Earnings — the reported quarter vs the year-ago quarter + the call's beat/miss read. DEFENSIVE:
+ * older cached reports predate the `earnings` block, so when it's absent this renders NOTHING (and
+ * reportSections() drops the nav entry). Every null shows "—". Consensus surprise / post-result
+ * return are deliberately not here yet.
+ */
+function earningsSection(report) {
+  const e = report && report.earnings;
+  if (!e) return ""; // no earnings block (older report) → render nothing
+  const rep = e.reported || {};
+  const yoy = e.yoy || {};
+  const q = e.quarter || report.meta?.quarter || null;
+  const yoyHead = yoy.prior_quarter ? `YoY vs ${yoy.prior_quarter}` : "YoY";
+
+  const money = (v) => `<span class="font-mono">${rupeesCr(v)}</span>`;
+  const marginCell = (v) => `<span class="font-mono">${typeof v === "number" && isFinite(v) ? `${fmt1(v)}%` : "—"}</span>`;
+  const na = `<span class="text-slate-400">—</span>`;
+  const yoyCell = (v) => deltaCell(signedPct(v)); // reuse the +/- colour-coded delta cell
+
+  const rows = [
+    [`<span class="font-medium text-slate-800">Revenue</span>`, money(rep.revenue), yoyCell(yoy.revenue_pct)],
+    [`<span class="font-medium text-slate-800">EBITDA</span>`, money(rep.ebitda), yoyCell(yoy.ebitda_pct)],
+    [`<span class="text-slate-600">EBITDA margin</span>`, marginCell(rep.ebitda_margin_pct), na],
+    [`<span class="font-medium text-slate-800">PAT</span>`, money(rep.pat), yoyCell(yoy.pat_pct)],
+    [`<span class="text-slate-600">Net margin</span>`, marginCell(rep.net_margin_pct), na],
+  ];
+
+  const meta = [
+    q ? `<span class="font-semibold text-slate-700">${escapeHtml(q)}</span>` : "",
+    e.result_date ? `<span>reported ${escapeHtml(e.result_date)}</span>` : "",
+  ].filter(Boolean).join(`<span class="text-slate-300 px-1.5">·</span>`);
+
+  const body = `
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4 text-sm text-slate-500">
+      <div class="flex flex-wrap items-center">${meta}</div>
+      <div class="flex items-center gap-2">Call read: ${beatMissChip(e.beat_miss?.overall)}</div>
+    </div>
+    ${table(["Metric", "Reported", yoyHead], rows, [, "num", "num"])}
+    <p class="mt-3 text-xs text-slate-400">Reported quarter vs the same quarter a year ago (company filing). Consensus surprise and the post-result share-price move are not yet included.</p>`;
+  return sectionCard("Earnings — latest quarter", body);
+}
+
 // ── 4 · C.1 Guidance ────────────────────────────────────────────────────────
 function typeChip(type) {
   if (type === "hard") {
@@ -925,6 +982,19 @@ export const REPORT_SECTIONS = [
   { id: "sec-sources", label: "Sources" },
 ];
 
+/**
+ * The scroll-spy nav for THIS report. The Earnings section exists only when the report carries an
+ * `earnings` block (older cached reports predate it), so its nav entry is inserted (after About) only
+ * then — no dead nav link, no missing scroll-spy target. app.js consumes this, not REPORT_SECTIONS.
+ */
+export function reportSections(report) {
+  if (!report || !report.earnings) return REPORT_SECTIONS;
+  const out = REPORT_SECTIONS.slice();
+  const at = out.findIndex((s) => s.id === "sec-about");
+  out.splice(at + 1, 0, { id: "sec-earnings", label: "Earnings" });
+  return out;
+}
+
 const anchor = (id, html) => `<div id="${id}">${html}</div>`;
 
 /**
@@ -938,6 +1008,8 @@ export function renderReport(report) {
     headerStrip(r),
     anchor("sec-takeaways", keyTakeaways(r)),
     anchor("sec-about", aboutSection(r)),
+    // Earnings only when present — older cached reports have no `earnings` (render nothing, no anchor).
+    r.earnings ? anchor("sec-earnings", earningsSection(r)) : "",
     anchor("sec-concall", [
       guidanceSection(r), themesSection(r), expansionSection(r), thesisTriggersSection(r),
       classificationSection(r), risksSection(r), managementToneSection(r), analystToneSection(r),

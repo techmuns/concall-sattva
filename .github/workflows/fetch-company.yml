@@ -114,6 +114,7 @@ jobs:
           node pipeline/test/selfcheck.test.mjs
           node pipeline/test/quarter.test.mjs
           node pipeline/test/summary.test.mjs
+          node pipeline/test/earnings.test.mjs
           node worker/test/worker.test.mjs
           node worker/test/analyze.test.mjs
           node worker/test/export.test.mjs

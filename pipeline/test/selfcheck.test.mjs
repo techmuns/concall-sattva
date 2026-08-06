@@ -70,5 +70,20 @@ const goodTranscript = { chars: 60000 };
   ok(c.ok && c.problems.some((p) => /net_debt_cr.*not fatal/.test(p)), "missing net_debt → note, not fatal");
 }
 
+// quarterly earnings absent → a NOTE, never fatal (the Earnings Hub is best-effort context)
+{
+  const b = baseBundle(); // no b.quarterly
+  const c = selfCheck(b, goodTranscript);
+  ok(c.ok && c.problems.some((p) => /quarterly earnings unavailable/.test(p)), "missing quarterly → recorded as a note");
+  ok(c.critical.every((p) => !/quarterly/.test(p)), "quarterly note is never counted critical");
+}
+
+// quarterly earnings present → no 'unavailable' note
+{
+  const b = baseBundle(); b.quarterly = { reported: { revenue: 700, ebitda: 161, pat: 95 } };
+  const c = selfCheck(b, goodTranscript);
+  ok(c.ok && !c.problems.some((p) => /quarterly earnings unavailable/.test(p)), "quarterly present → no unavailable note");
+}
+
 console.log(fails === 0 ? "\nSELF-CHECK (financial-company gating) OFFLINE TESTS OK" : `\n${fails} FAILURE(S)`);
 process.exit(fails ? 1 : 0);

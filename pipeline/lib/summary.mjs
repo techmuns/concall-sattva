@@ -66,6 +66,7 @@ export function buildConcallSummary(rep, { partial = false } = {}) {
   const r = rep || {};
   const meta = r.meta || {};
   const concall = r.concall || {};
+  const earnings = r.earnings || {}; // the Earnings Hub block (absent on reports generated before it)
   const slug = meta.slug ?? null;
 
   return {
@@ -81,10 +82,15 @@ export function buildConcallSummary(rep, { partial = false } = {}) {
     verdict_note: capChars(r.next_steps?.conviction_note ?? null, MAX_NOTE),
     headline: arr(r.key_takeaways)[0] ?? null,
     tags: tagsOf(concall),
-    result: resultOf(concall),
+    // Prefer the earnings block's beat/miss read; fall back to the classification-tag heuristic so the
+    // field keeps working on reports generated before the Earnings Hub existed.
+    result: (earnings.beat_miss?.overall ?? null) ?? resultOf(concall),
     guidance_headline: guidanceHeadlineOf(concall),
     top_catalyst: topCatalystOf(concall),
     top_risk: arr(concall.risks)[0]?.risk ?? null,
+    // Earnings-derived headline numbers (additive, v1-compatible; null on reports without `earnings`).
+    reported: { revenue: earnings.reported?.revenue ?? null, pat: earnings.reported?.pat ?? null },
+    yoy: { revenue_pct: earnings.yoy?.revenue_pct ?? null, pat_pct: earnings.yoy?.pat_pct ?? null },
     partial: !!partial,
     report_path: slug ? `#/report/${slug}` : null,
   };

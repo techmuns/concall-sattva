@@ -34,10 +34,18 @@ ok(s.top_catalyst && s.top_catalyst.trigger === "cGMP-4 commissioned on schedule
 ok(s.top_risk === "cGMP-4 ramp slips or runs below target utilisation", "sample: top_risk is risks[0].risk");
 ok(s.partial === false, "sample: partial defaults false when opts omitted");
 ok(s.report_path === "#/report/navin-fluorine-international", "sample: report_path = #/report/<slug>");
-ok(Object.prototype.hasOwnProperty.call(s, "top_catalyst") && Object.keys(s).length === 18, "sample: v1 shape has exactly the 18 documented fields");
+ok(s.reported.revenue === 700 && s.reported.pat === 95, "sample: reported {revenue,pat} from earnings.reported");
+ok(s.yoy.revenue_pct === 22 && s.yoy.pat_pct === 21.8, "sample: yoy {revenue_pct,pat_pct} from earnings.yoy");
+ok(Object.prototype.hasOwnProperty.call(s, "reported") && Object.keys(s).length === 20, "sample: v1 shape has exactly the 20 fields (2 earnings-derived added, additive)");
 
 // partial threads through
 ok(buildConcallSummary(sample, { partial: true }).partial === true, "partial:true is carried onto the card");
+
+// result precedence: the earnings beat/miss read WINS over the classification-tag heuristic…
+ok(buildConcallSummary({ earnings: { beat_miss: { overall: "Beat" } }, concall: { classification: [{ tag: "In-line quarter" }] } }).result === "Beat", "result: earnings.beat_miss.overall wins over the classification tag");
+// …and falls back to the classification tag when there's no earnings block (older reports keep working)
+ok(buildConcallSummary({ concall: { classification: [{ tag: "In-line quarter" }] } }).result === "In-line", "result: falls back to the classification heuristic when earnings is absent");
+ok(buildConcallSummary({ earnings: { beat_miss: { overall: null } }, concall: { classification: [{ tag: "Beat on margins" }] } }).result === "Beat", "result: a null earnings overall → classification fallback");
 
 // ══ 2 · a PPT-only-ish report — fallbacks + null-fills ══
 const pptOnly = {
@@ -62,6 +70,7 @@ ok(p.tags.length === 1 && p.result === null, "ppt: tags present but no beat/miss
 ok(p.guidance_headline.value === "Grow double digits" && p.guidance_headline.type === "directional", "ppt: no hard guidance → first item, value falls back to statement");
 ok(p.top_catalyst && p.top_catalyst.metric === "Capacity" && p.top_catalyst.yoy_delta === "+10%", "ppt: no fired trigger → first expansion flag");
 ok(p.top_risk === null, "ppt: empty risks → top_risk null");
+ok(p.reported.revenue === null && p.reported.pat === null && p.yoy.revenue_pct === null && p.yoy.pat_pct === null, "ppt: no earnings block → reported/yoy null-filled");
 ok(p.partial === true && p.report_path === "#/report/acme-ltd", "ppt: partial threaded, report_path built");
 
 // short conviction_note passes through unchanged (only long ones are capped)
@@ -76,6 +85,7 @@ const e = buildConcallSummary({});
 ok(e.slug === null && e.company === null && e.sector === null && e.verdict === null && e.verdict_note === null && e.headline === null, "empty {}: identity/verdict/headline all null");
 ok(Array.isArray(e.tags) && e.tags.length === 0, "empty {}: tags degrades to [] (not null)");
 ok(e.result === null && e.guidance_headline === null && e.top_catalyst === null && e.top_risk === null, "empty {}: derived fields all null");
+ok(e.reported.revenue === null && e.reported.pat === null && e.yoy.revenue_pct === null && e.yoy.pat_pct === null, "empty {}: reported/yoy objects present with null leaves");
 ok(e.partial === false && e.report_path === null, "empty {}: partial false, report_path null when slug is absent");
 
 console.log(fails === 0 ? "\nSUMMARY (buildConcallSummary) OFFLINE TESTS OK" : `\n${fails} FAILURE(S)`);

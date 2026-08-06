@@ -11,6 +11,7 @@ import {
   buildModelMessages, assembleModel, validateEFG,
   buildFinalizeMessages, assembleKeyTakeaways, validateFull, stripInternal,
 } from "../lib/model-assemble.mjs";
+import { assembleEarnings } from "../lib/earnings.mjs";
 import { computeValuation, assessValuationRichness, buildSanityCheck, deriveMonitorables } from "../lib/model.mjs";
 // The frontend's live recompute — the seeded report MUST reconcile against this on load.
 import { computeModel, seedEdits } from "../../public/js/report.js";
@@ -96,6 +97,9 @@ const clamped = assembleKeyTakeaways(modelReport, { key_takeaways: Array.from({ 
 ok(clamped.report.key_takeaways.length === 7, "key_takeaways clamped to 7 when the model over-produces");
 
 // ── FULL report schema validation (the first COMPLETE report) ──
+// model-report.mjs attaches the Earnings Hub block after assembleModel — mirror that here so the
+// end-to-end validation sees a COMPLETE report (bundle.step9 has no quarterly → an all-null block).
+finalReport.earnings = assembleEarnings(bundle, finalReport);
 const withMeta = { ...finalReport, _step9: { model: "gpt-4.1" }, _step7: { x: 1 } }; // simulate step metadata
 const clean = stripInternal(withMeta);
 ok(!("_step9" in clean) && !("_step7" in clean), "stripInternal drops internal _step* keys before validation");

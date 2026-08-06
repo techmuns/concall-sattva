@@ -19,6 +19,11 @@ export function selfCheck(b, transcript, minChars = 2000) {
   // best-effort — it never denies it. Revenue + PAT stay required so the model still has a spine.
   if (!finite(b.fy26a?.ebitda)) problems.push(`fy26a.ebitda missing/non-finite (not fatal${isFinancial ? "; lender reports Financing Profit" : ""})`);
 
+  // Quarterly earnings (report.earnings) is best-effort CONTEXT, never a blocker: a company with no
+  // #quarters data still gets a full report — the Earnings section just renders "—". Note, not fatal.
+  const qr = b.quarterly?.reported;
+  if (!qr || (!finite(qr.revenue) && !finite(qr.pat))) problems.push("quarterly earnings unavailable (note, not fatal)");
+
   // consistency: market cap ≈ cmp × shares (within 2%)
   if (finite(b.inputs?.cmp) && finite(b.inputs?.shares_out_cr) && finite(b.inputs?.market_cap_cr)) {
     const implied = b.inputs.cmp * b.inputs.shares_out_cr;

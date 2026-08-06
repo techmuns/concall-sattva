@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { callLLMStructured, estimateLLMCost, llmApiKey, llmApiKeyEnvName, llmModel, LLM_LABEL } from "./lib/llm.mjs";
 import { MODEL_JSON_SCHEMA } from "./lib/model-schema.mjs";
 import { buildModelMessages, assembleModel, validateEFG } from "./lib/model-assemble.mjs";
+import { assembleEarnings } from "./lib/earnings.mjs";
 import { findOutDir } from "./lib/out.mjs";
 import { log } from "./lib/util.mjs";
 
@@ -64,6 +65,9 @@ async function main() {
   const positiveTone = isPositiveTone(report, llm.conviction);
   const { report: merged, warnings, richness } = assembleModel(report, fy26a, llm, ctx, { generated_at: new Date().toISOString(), positiveTone });
   warnings.forEach((w) => log.warn(w));
+  // Earnings Hub: the reported quarter vs the year-ago quarter + a call-derived beat/miss read.
+  // Pure + never throws; a bundle with no quarterly data yields an all-null block (still schema-valid).
+  merged.earnings = assembleEarnings(bundle, merged);
   const schema = JSON.parse(await readFile(SCHEMA_PATH, "utf8"));
   const v = validateEFG(merged, schema);
   merged._step9_model = { model, tokens: { in: cost.inTok, out: cost.outTok }, est_cost_usd: Number(cost.usd.toFixed(4)), rich_vs_hist: richness.is_rich_vs_hist, rich_vs_peer: richness.is_rich_vs_peer, validated: v.ok, modeled_at: merged.meta.generated_at };

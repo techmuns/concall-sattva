@@ -110,5 +110,26 @@ const valid = (r) => validate(schema, r, schema).length === 0;
   ok(s.ok && valid(s.report) && !("junk_field" in s.report), "stray top-level key stripped → valid + ok");
 }
 
+// earnings is BEST-EFFORT (added later than the core sections): a malformed block → all-null skeleton,
+// recorded as degraded (partial), never a hard fail
+{
+  const r = clone();
+  r.earnings = "totally broken";
+  const s = salvageReport(r, schema);
+  ok(s.ok && valid(s.report), "broken earnings → salvaged to skeleton, report valid + ok (not fatal)");
+  ok(s.report.earnings && s.report.earnings.reported.revenue === null && s.report.earnings.beat_miss.overall === null, "earnings replaced with the all-null skeleton (correct shape)");
+  ok(s.degraded.some((d) => d.startsWith("earnings")), "earnings degradation recorded → report reads partial");
+}
+
+// a MISSING earnings block (a report generated before the Earnings Hub) → skeleton, partial, not fatal
+{
+  const r = clone();
+  delete r.earnings;
+  const s = salvageReport(r, schema);
+  ok(s.ok && valid(s.report) && s.report.earnings, "missing earnings → skeleton, valid + ok (not a hard fail)");
+  ok(s.report.earnings.yoy.prior_quarter === null, "skeleton earnings.yoy.prior_quarter is null");
+  ok(s.degraded.some((d) => d.startsWith("earnings")), "missing earnings recorded as degraded");
+}
+
 console.log(fails === 0 ? "\nSALVAGE (best-effort partial) OFFLINE TESTS OK" : `\n${fails} FAILURE(S)`);
 process.exit(fails ? 1 : 0);

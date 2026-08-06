@@ -4,7 +4,7 @@
   "title": "Munshot — Concall Deep Dive Report",
   "description": "The single contract for one company's latest-quarter earnings-call research report. Every later build step (renderer, editable model, valuation, verdict) keys off this shape. One run = one company. Facts carry a `source` wherever the schema allows: 'Transcript' | 'PPT' | 'Web' | 'Est.'.",
   "type": "object",
-  "required": ["meta", "key_takeaways", "about", "concall", "thesis", "anti_thesis", "financials", "valuation", "next_steps"],
+  "required": ["meta", "key_takeaways", "about", "concall", "thesis", "anti_thesis", "financials", "valuation", "next_steps", "earnings"],
   "additionalProperties": false,
 
   "definitions": {
@@ -394,6 +394,52 @@
         "rerating_triggers": { "type": "array", "items": { "type": "string" }, "description": "Events that would move the multiple." },
         "conviction": { "type": "string", "enum": ["Buy-watch", "Hold-watch", "Avoid-watch"], "description": "The Buy/Hold/Avoid-watch verdict." },
         "conviction_note": { "type": "string", "description": "One paragraph justifying the verdict." }
+      }
+    },
+
+    "earnings": {
+      "type": "object",
+      "description": "The Earnings Hub: the latest reported quarter vs the year-ago quarter, plus a qualitative beat/miss read from the call. A DERIVED, best-effort projection — every leaf is nullable so a company with no quarterly data still validates (the block then reads all-null and the renderer shows '—'). Numeric consensus estimates and the post-result return are intentionally NOT here yet (a later step adds them).",
+      "required": ["result_date", "quarter", "reported", "yoy", "beat_miss"],
+      "additionalProperties": false,
+      "properties": {
+        "result_date": { "type": ["string", "null"], "format": "date", "description": "Date the result / earnings call was reported (mirrors meta.sources.concall_date), or null." },
+        "quarter": { "type": ["string", "null"], "description": "The reported quarter, mirroring meta.quarter, e.g. 'Q4FY26'. null when unknown." },
+        "reported": {
+          "type": "object",
+          "description": "The reported quarter's headline P&L. Absolute figures in INR crore; margins in percent. null where Screener's quarterly table didn't surface the row.",
+          "additionalProperties": false,
+          "required": ["revenue", "ebitda", "ebitda_margin_pct", "pat", "net_margin_pct"],
+          "properties": {
+            "revenue": { "type": ["number", "null"], "description": "Reported-quarter revenue / sales, INR crore." },
+            "ebitda": { "type": ["number", "null"], "description": "Reported-quarter EBITDA / operating profit (Financing Profit for lenders), INR crore." },
+            "ebitda_margin_pct": { "type": ["number", "null"], "description": "Reported-quarter EBITDA margin (OPM), percent." },
+            "pat": { "type": ["number", "null"], "description": "Reported-quarter net profit, INR crore." },
+            "net_margin_pct": { "type": ["number", "null"], "description": "Reported-quarter net margin (PAT / revenue), percent." }
+          }
+        },
+        "yoy": {
+          "type": "object",
+          "description": "Year-on-year change vs the same quarter a year earlier. Percentages; null when either side is missing or the year-ago value is 0.",
+          "additionalProperties": false,
+          "required": ["revenue_pct", "ebitda_pct", "pat_pct", "prior_quarter"],
+          "properties": {
+            "revenue_pct": { "type": ["number", "null"], "description": "YoY revenue growth, percent." },
+            "ebitda_pct": { "type": ["number", "null"], "description": "YoY EBITDA growth, percent." },
+            "pat_pct": { "type": ["number", "null"], "description": "YoY PAT growth, percent." },
+            "prior_quarter": { "type": ["string", "null"], "description": "The year-ago quarter compared against, e.g. 'Q4FY25'. null when unknown." }
+          }
+        },
+        "beat_miss": {
+          "type": "object",
+          "description": "A qualitative read of the quarter. `overall` is derived from the concall classification tags for now; consensus-surprise is a later step.",
+          "additionalProperties": false,
+          "required": ["overall", "basis"],
+          "properties": {
+            "overall": { "type": ["string", "null"], "enum": ["Beat", "Miss", "In-line", null], "description": "Beat / Miss / In-line, or null when no signal was found." },
+            "basis": { "type": ["string", "null"], "description": "How `overall` was determined — 'call classification' for now." }
+          }
+        }
       }
     }
   }

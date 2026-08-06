@@ -161,5 +161,27 @@
     ],
     "conviction": "Hold-watch",
     "conviction_note": "A high-quality fluorochemicals franchise with a genuine CDMO growth engine, but the ~45x FY27E multiple already discounts flawless execution. The risk-reward is balanced, not compelling. Prefer to add on either a ramp-driven earnings surprise that resets estimates higher, or a de-rating toward ~30x FY28E. Until then, watch the cGMP-4 utilisation curve and the margin bridge to 25%."
+  },
+
+  "earnings": {
+    "result_date": "2026-05-06",
+    "quarter": "Q4FY26",
+    "reported": {
+      "revenue": 700,
+      "ebitda": 161,
+      "ebitda_margin_pct": 23.0,
+      "pat": 95,
+      "net_margin_pct": 13.6
+    },
+    "yoy": {
+      "revenue_pct": 22.0,
+      "ebitda_pct": 25.8,
+      "pat_pct": 21.8,
+      "prior_quarter": "Q4FY25"
+    },
+    "beat_miss": {
+      "overall": "In-line",
+      "basis": "call classification"
+    }
   }
 }

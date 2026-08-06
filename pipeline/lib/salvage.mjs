@@ -45,6 +45,15 @@ const SECTION_SKELETONS = {
   valuation: () => ({ pe: NM(), ev_ebitda: NM(), price_sales: NM(), sanity_check: "" }),
   thesis: () => [],
   anti_thesis: () => [],
+  // earnings is a DERIVED, best-effort projection (added later than the core sections): a company
+  // with no quarterly data, or a malformed/absent block, degrades to this all-null skeleton (partial)
+  // rather than hard-failing. It is deliberately NOT in LOAD_BEARING below.
+  earnings: () => ({
+    result_date: null, quarter: null,
+    reported: { revenue: null, ebitda: null, ebitda_margin_pct: null, pat: null, net_margin_pct: null },
+    yoy: { revenue_pct: null, ebitda_pct: null, pat_pct: null, prior_quarter: null },
+    beat_miss: { overall: null, basis: null },
+  }),
 };
 // LOAD-BEARING: if a violation remains under one of these after salvage, we hard-fail (never fake it).
 const LOAD_BEARING = ["$.meta", "$.financials", "$.key_takeaways", "$.next_steps"];

@@ -4,7 +4,7 @@
 // watch progress, arrive at the report. Runs are server-side and survive reload / tab switch.
 
 import { qs, qsa, sleep, debounce, escapeHtml, highlightMatch, renderIcons, show, clamp } from "./ui.js";
-import { renderReport, hydrateModel, hydrateProvenance, REPORT_SECTIONS } from "./report.js";
+import { renderReport, hydrateModel, hydrateProvenance, reportSections } from "./report.js";
 import {
   resolveTarget, parseReportHash, pollDecision, STAGES, CHECKLIST_STAGES, stageInfo, sortReports, relativeTime,
   saveInflight, loadInflight, clearInflight,
@@ -431,7 +431,8 @@ function mountReport(report, meta, partial = false) {
   showScreen("report");
   history.replaceState({ screen: "report", slug: report?.meta?.slug }, "", `#/report/${report?.meta?.slug || meta.ticker || ""}`);
   const gen = report?.meta?.generated_at ? `Generated ${relativeTime(report.meta.generated_at)}` : "Live report";
-  const nav = REPORT_SECTIONS.map((s) => `<a href="#${s.id}" data-nav="${s.id}" class="whitespace-nowrap text-sm font-medium pb-2 px-1">${escapeHtml(s.label)}</a>`).join("");
+  const sections = reportSections(report); // includes "Earnings" only when the report has that block
+  const nav = sections.map((s) => `<a href="#${s.id}" data-nav="${s.id}" class="whitespace-nowrap text-sm font-medium pb-2 px-1">${escapeHtml(s.label)}</a>`).join("");
   // Best-effort partial: some fields were unavailable for this company and were left blank. Say so
   // honestly rather than passing off gaps as data — the report itself shows "—" / "n.m." inline.
   const partialNote = partial
@@ -464,14 +465,14 @@ function mountReport(report, meta, partial = false) {
   wireExport("#export-pdf", "Preparing PDF…", () => exportPdf(report), "Couldn't build the PDF — check your connection and try again.");
   wireExport("#export-xlsx", "Preparing Excel…", () => exportExcel(report), "Couldn't build the workbook — check your connection and try again.");
   qsa(".report-nav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); const el = qs(`#${a.dataset.nav}`); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }));
-  wireScrollSpy();
+  wireScrollSpy(sections);
   renderIcons();
 }
 
-function wireScrollSpy() {
+function wireScrollSpy(sections) {
   const links = new Map(qsa(".report-nav a").map((a) => [a.dataset.nav, a]));
   const setActive = (id) => links.forEach((a, key) => a.classList.toggle("active", key === id));
-  const targets = REPORT_SECTIONS.map((s) => qs(`#${s.id}`)).filter(Boolean);
+  const targets = sections.map((s) => qs(`#${s.id}`)).filter(Boolean);
   if (!("IntersectionObserver" in window) || !targets.length) return;
   const obs = new IntersectionObserver((entries) => {
     const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);

@@ -18,7 +18,8 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { resolveCompany, parseCompanyPage } from "./lib/screener.mjs";
+import * as cheerio from "cheerio";
+import { resolveCompany, parseCompanyPage, parseQuarterly } from "./lib/screener.mjs";
 import { fetchDoc, UA, shouldDegradeToPpt } from "./lib/fetchers.mjs";
 import { extractPdfText } from "./lib/pdf.mjs";
 import { selfCheck } from "./lib/selfcheck.mjs";
@@ -132,6 +133,13 @@ async function main() {
     if (quarterNote) diagnostics.notes.push(quarterNote);
     if (!latest) diagnostics.notes.push("no concall entry found — quarter unconfirmed");
 
+    // ── quarterly earnings numbers (reported quarter + the year-ago quarter) → report.earnings ──
+    // Parse Screener's #quarters table for the resolved quarter. Defensive: any miss is null + a note,
+    // never fatal (a company with no quarterly data still yields a full report, earnings just blank).
+    const quarterly = parseQuarterly(cheerio.load(html || ""), quarter);
+    diagnostics.notes.push(...quarterly.notes.map((n) => `quarterly: ${n}`));
+    log.info(`Quarterly ${quarterly.reported.column_label || "?"}: revenue ₹${quarterly.reported.revenue ?? "—"}cr · PAT ₹${quarterly.reported.pat ?? "—"}cr  (YoY vs ${quarterly.year_ago.column_label || "—"})`);
+
     const transcript_available = !!latest?.transcript;
     if (latest && !latest.transcript && latest.ppt) diagnostics.notes.push("PPT-only: latest concall has a PPT but no transcript");
 
@@ -214,6 +222,12 @@ async function main() {
         net_margin_pct: round(parsed.fy26a.net_margin_pct, 1),
         gross_margin_pct: parsed.fy26a.gross_margin_pct, // null when Screener doesn't report it
       },
+      // → report.earnings (reported quarter vs the year-ago quarter; parseQuarterly on #quarters).
+      // Rounded to mirror fy26a; column_label is the Screener "Mon YYYY" header actually read.
+      quarterly: {
+        reported: roundQuarter(quarterly.reported),
+        year_ago: roundQuarter(quarterly.year_ago),
+      },
       // → report.schema.json meta.sources
       sources: {
         transcript_url: latest?.transcript || null,
@@ -235,6 +249,7 @@ async function main() {
         gross_margin_pct: prov(src, "not reported by Screener — left null"),
         transcript_url: prov(src, "Screener Documents → Concalls (latest)"),
         ppt_url: prov(src, "Screener Documents → Concalls (latest)"),
+        quarterly: prov(src, `Screener Quarters table — reported '${quarterly.reported.column_label || "?"}' vs year-ago '${quarterly.year_ago.column_label || "?"}'`),
       },
       documents: {
         transcript: transcript ? { url: transcript.url, chars: transcript.chars, via: transcript.via, file: transcript.file } : null,
@@ -281,6 +296,19 @@ async function main() {
   }
 }
 
+/** Round a parsed quarterly column to fy26a precision (absolutes 0dp, margins 1dp), keeping the
+ *  Screener column_label. round() maps null/non-finite → null, so a missing cell stays null. */
+function roundQuarter(r) {
+  return {
+    revenue: round(r.revenue, 0),
+    ebitda: round(r.ebitda, 0),
+    ebitda_margin_pct: round(r.ebitda_margin_pct, 1),
+    pat: round(r.pat, 0),
+    net_margin_pct: round(r.net_margin_pct, 1),
+    column_label: r.column_label ?? null,
+  };
+}
+
 function printSummary(b) {
   log.step("EVIDENCE SUMMARY");
   const rows = [
@@ -293,6 +321,7 @@ function printSummary(b) {
     ["FY26 revenue", `₹${b.fy26a.revenue} cr`],
     ["FY26 EBITDA", `₹${b.fy26a.ebitda} cr (OPM ${b.fy26a.ebitda_margin_pct}%)`],
     ["FY26 PAT", `₹${b.fy26a.pat} cr (NPM ${b.fy26a.net_margin_pct}%)`],
+    ["Q earnings", b.quarterly ? `${b.quarterly.reported.column_label || "?"}: rev ₹${b.quarterly.reported.revenue ?? "—"}cr · PAT ₹${b.quarterly.reported.pat ?? "—"}cr (YoY vs ${b.quarterly.year_ago.column_label || "—"})` : "—"],
     ["concall date", b.sources.concall_date || "—"],
     ["transcript", b.documents.transcript ? `${b.documents.transcript.chars} chars via ${b.documents.transcript.via} — ${b.sources.transcript_url}` : (b.meta.transcript_available ? "FAILED to fetch" : "none (PPT-only/absent)")],
     ["ppt", b.documents.ppt ? `${b.documents.ppt.chars} chars via ${b.documents.ppt.via}` : "—"],

@@ -138,6 +138,73 @@ export function parseCompanyPage(html) {
   };
 }
 
+// ── quarterly (#quarters) parse — the Earnings Hub's reported vs year-ago numbers ────────────────
+const Q_MONTH = { 1: "jun", 2: "sep", 3: "dec", 4: "mar" }; // fiscal quarter → calendar month (FY ends Mar)
+
+/** Map a fiscal quarter label to Screener's "Mon YYYY" column (FY ends March). null if unparseable.
+ *  Q1FY26→Jun 2025, Q2FY26→Sep 2025, Q3FY26→Dec 2025, Q4FY26→Mar 2026. */
+function quarterToMonthCol(qlabel) {
+  const m = /^Q([1-4])FY(\d{2})$/i.exec(String(qlabel || "").trim());
+  if (!m) return null;
+  const q = Number(m[1]);
+  const fy = 2000 + Number(m[2]);
+  return { mon: Q_MONTH[q], cal: q === 4 ? fy : fy - 1 };
+}
+
+/** Index of the rightmost header that looks like a "Mon YYYY" quarter column (the fallback anchor). */
+function rightmostQuarterCol(headers) {
+  for (let i = headers.length - 1; i >= 0; i--) {
+    if (/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s*\d{4}/i.test(headers[i] || "")) return i;
+  }
+  return -1;
+}
+
+/** The 5 headline P&L metrics at column `col` of the quarters table — SAME row labels as the annual
+ *  parse (lenders' "Financing Profit/Margin" accepted); net_margin computed = pat/revenue*100. */
+function quarterCol(q, col) {
+  const empty = { revenue: null, ebitda: null, ebitda_margin_pct: null, pat: null, net_margin_pct: null, column_label: null };
+  if (!q || col < 0 || col >= q.headers.length) return empty;
+  const revenue = rowVal(q, ["sales", "revenue"], col);
+  const ebitda = rowVal(q, ["operating profit", "financing profit"], col);
+  const ebitda_margin_pct = rowVal(q, ["opm", "financing margin"], col);
+  const pat = rowVal(q, ["net profit"], col);
+  const net_margin_pct = pat != null && revenue ? (pat / revenue) * 100 : null;
+  return { revenue, ebitda, ebitda_margin_pct, pat, net_margin_pct, column_label: q.headers[col] || null };
+}
+
+/**
+ * Parse Screener's #quarters table into the reported quarter and the year-ago quarter, reading the
+ * SAME row labels the annual P&L parse uses. Picks the reported column by mapping `reportedQuarter`
+ * (e.g. "Q4FY26") to its "Mon YYYY" header, and the year-ago column one fiscal year earlier (same
+ * month, calendar year − 1). Falls back to the rightmost quarter column and the one 4 columns to its
+ * left. Defensive: any miss → null (never throws), with a note. Returns { reported, year_ago, notes }.
+ */
+export function parseQuarterly($, reportedQuarter) {
+  const notes = [];
+  const q = readTable($, "quarters");
+  if (!q) { notes.push("no #quarters table on the page"); return { reported: quarterCol(null, -1), year_ago: quarterCol(null, -1), notes }; }
+
+  const map = quarterToMonthCol(reportedQuarter);
+  let repCol = map ? columnIndexFor(q.headers, new RegExp(`${map.mon}\\s*${map.cal}`, "i")) : -1;
+  let yaCol = map ? columnIndexFor(q.headers, new RegExp(`${map.mon}\\s*${map.cal - 1}`, "i")) : -1;
+
+  if (repCol < 0) {
+    // Fallback: the rightmost quarter column is the latest reported; four columns left is a year prior.
+    repCol = rightmostQuarterCol(q.headers);
+    yaCol = repCol >= 0 ? repCol - 4 : -1;
+    if (repCol >= 0) notes.push(`'${reportedQuarter}' not matched by header — using rightmost quarter column '${q.headers[repCol]}'`);
+    else notes.push(`no quarter column found in #quarters for '${reportedQuarter}'`);
+  } else if (yaCol < 0) {
+    yaCol = repCol - 4; // reported matched by header but the year-ago header didn't — step back 4 quarters
+  }
+
+  const reported = quarterCol(q, repCol);
+  const year_ago = quarterCol(q, yaCol);
+  if (reported.revenue == null && reported.pat == null) notes.push(`reported quarter (${reported.column_label || "?"}) revenue/PAT not found in #quarters`);
+  if (year_ago.revenue == null && year_ago.pat == null) notes.push(`year-ago quarter (${year_ago.column_label || "?"}) revenue/PAT not found in #quarters`);
+  return { reported, year_ago, notes };
+}
+
 /**
  * Best-effort valuation context for Step 9's F: the company's current (trailing) P/E, its historical
  * median P/E, and the peer-median P/E from Screener's peer-comparison table. Screener exposes the
