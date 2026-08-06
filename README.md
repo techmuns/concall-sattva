@@ -26,7 +26,9 @@ Cloudflare Worker that also owns the `/api/*` routes.
    numbers, an **Earnings** hub (latest reported quarter vs the year-ago quarter with colour-coded YoY,
    the analyst-consensus surprise, a beat/miss read, and the post-result share-price return), a
    **Keywords & Catalysts** section (Sattva's fixed keyword scan + catalysts extracted from the call
-   with stage / confidence / timing), an **editable** financial model + live valuation, and the verdict.
+   with stage / confidence / timing), a **Call vs Last Call** section (from the 2nd analysis onward — a
+   deterministic diff of verdict, guidance revisions, and guidance delivered-vs-promised vs the prior
+   quarter), an **editable** financial model + live valuation, and the verdict.
    Header actions: **Export PDF**, **Export Excel**, **Regenerate**, and back-to-library. Sections that
    post-date the template (Earnings, Keywords & Catalysts) are skipped cleanly on older cached reports
    that lack those fields; best-effort fields degrade to "—" when a source is unavailable.
@@ -169,14 +171,26 @@ Each **summary** item (v1):
 | `yoy` | `{ revenue_pct, pat_pct }` (each number \| null) | year-on-year growth for revenue and PAT, from `earnings.yoy` |
 | `surprise` | `{ pat_pct }` (number \| null) | PAT surprise vs analyst consensus, from `earnings.consensus.pat_surprise_pct` (best-effort; null when no estimate was sourced) |
 | `post_result_return_pct` | number \| null | share-price return since results, from `earnings.post_result_return_pct` (best-effort; null when no price was sourced) |
+| `verdict_change` | `{ from, to, direction }` \| null | call-over-call conviction change (`direction` = upgrade/downgrade/unchanged); null on the first analysis or reports without a prior |
+| `guidance_raised` / `guidance_cut` | integer | how many guidance metrics were raised / cut vs the previous quarter's call |
+| `guidance_delivered` / `guidance_missed` | integer | how many of last call's guidance items the reported actuals delivered / missed (conservative — see below) |
 | `partial` | bool | some best-effort fields were unavailable and left blank |
 | `report_path` | string \| null | `#/report/<slug>` — the in-app drill-down |
 
-`reported`, `yoy`, `surprise`, `post_result_return_pct`, and `keywords_present` are **additive** — the
-feed stays `version: 1`, and each fills with `null`/`0` on reports generated before the relevant step
-(Earnings Hub, its consensus / post-result-return step, or the Keyword & Catalyst engine), so existing
-consumers are unaffected. `top_catalyst` gained a richer `{ catalyst, stage, confidence, timing }`
-shape but still returns the old trigger/expansion-flag shapes on reports without catalysts.
+`reported`, `yoy`, `surprise`, `post_result_return_pct`, `keywords_present`, `verdict_change`, and the
+four `guidance_*` counts are **additive** — the feed stays `version: 1`, and each fills with `null`/`0`
+on reports generated before the relevant step (Earnings Hub, its consensus / post-result-return step,
+the Keyword & Catalyst engine, or the call-over-call diff), so existing consumers are unaffected.
+`top_catalyst` gained a richer `{ catalyst, stage, confidence, timing }` shape but still returns the old
+trigger/expansion-flag shapes on reports without catalysts.
+
+**Call-over-call mechanism.** The `verdict_change` / `guidance_*` signals (and the report's
+`call_over_call` block) come from a DETERMINISTIC diff (no LLM) of the current report against the
+previous quarter's report for the same company. The pipeline **retains the prior report in KV**
+(`report-prev:<slug>`) and diffs against it at finalize, so it populates from the **second analysis of a
+company onward** — the first run reports `call_over_call.has_prior = false` and the feed counts are 0.
+Guidance delivered-vs-promised is deliberately conservative (delivered/missed only when a prior
+guidance metric maps cleanly to a reported actual and both numbers parse; otherwise "unclear").
 
 **Drill-down:** the OS opens a company by combining this dashboard's origin with the item's
 `report_path` — `<this-dashboard-origin>/#/report/<slug>` (equivalently `origin + report_path`). This
@@ -210,6 +224,7 @@ pipeline/                          Node ESM pipeline (fetch → extract → rese
   lib/returns.mjs                  pure post-result share-price return math (Yahoo chart parse, unit-tested)
   lib/keywords.mjs                 CONCALL_KEYWORDS + scanKeywords — deterministic keyword scan (pure)
   lib/catalysts.mjs                best-effort concall catalyst extraction (isolated; pure assemble)
+  lib/callovercall.mjs             compareReports — deterministic call-over-call diff vs the prior quarter (pure)
 ```
 
 ## Local development

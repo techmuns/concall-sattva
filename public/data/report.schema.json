@@ -489,6 +489,77 @@
         },
         "post_result_return_pct": { "type": ["number", "null"], "description": "Best-effort share-price return from the close on/after result_date to the latest close, percent. null when no price could be sourced." }
       }
+    },
+
+    "call_over_call": {
+      "type": "object",
+      "description": "OPTIONAL — a DETERMINISTIC diff (no LLM) against the previous quarter's report for the same company. `has_prior` is false on the first analysis, when KV is unconfigured, or on a same-quarter regenerate; otherwise it carries the full diff. NOT in root `required`, so legacy / first-run reports stay valid.",
+      "additionalProperties": false,
+      "required": ["has_prior"],
+      "properties": {
+        "has_prior": { "type": "boolean", "description": "True only when a prior-quarter report was on record and diffed." },
+        "prior_quarter": { "type": ["string", "null"], "description": "The prior report's quarter (e.g. 'Q3FY26')." },
+        "current_quarter": { "type": ["string", "null"], "description": "This report's quarter." },
+        "verdict_change": {
+          "type": ["object", "null"],
+          "description": "The conviction change, or null when neither report carried a verdict.",
+          "additionalProperties": false,
+          "required": ["from", "to", "direction"],
+          "properties": {
+            "from": { "type": ["string", "null"], "description": "Prior conviction." },
+            "to": { "type": ["string", "null"], "description": "Current conviction." },
+            "direction": { "type": "string", "enum": ["upgrade", "downgrade", "unchanged"] }
+          }
+        },
+        "guidance_changes": {
+          "type": "array",
+          "description": "Per-metric guidance revisions vs the prior call.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["metric", "prior_value", "current_value", "change"],
+            "properties": {
+              "metric": { "type": "string" },
+              "prior_value": { "type": ["string", "null"], "description": "Prior guidance value string, or null." },
+              "current_value": { "type": ["string", "null"], "description": "Current guidance value string, or null." },
+              "change": { "type": "string", "enum": ["raised", "cut", "maintained", "restated", "new", "dropped"] }
+            }
+          }
+        },
+        "guidance_delivery": {
+          "type": "array",
+          "description": "Conservative delivered-vs-promised for each PRIOR guidance item vs the current actuals.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["metric", "horizon", "guided_value", "actual_value", "status"],
+            "properties": {
+              "metric": { "type": "string" },
+              "horizon": { "type": ["string", "null"] },
+              "guided_value": { "type": ["number", "null"], "description": "Parsed guided number, or null." },
+              "actual_value": { "type": ["number", "null"], "description": "Parsed reported actual, or null." },
+              "status": { "type": "string", "enum": ["delivered", "missed", "pending", "unclear"] }
+            }
+          }
+        },
+        "themes_added": { "type": "array", "items": { "type": "string" }, "description": "Themes present this call but not last." },
+        "themes_dropped": { "type": "array", "items": { "type": "string" }, "description": "Themes present last call but not this." },
+        "stance_flips": {
+          "type": "array",
+          "description": "Themes present in both calls whose stance changed.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["theme", "from", "to"],
+            "properties": {
+              "theme": { "type": "string" },
+              "from": { "type": "string" },
+              "to": { "type": "string" }
+            }
+          }
+        },
+        "note": { "type": "string", "description": "A deterministic one-line summary of the material changes." }
+      }
     }
   }
 }

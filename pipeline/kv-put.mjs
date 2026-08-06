@@ -15,7 +15,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { kvPut, kvConfigured } from "./lib/kv.mjs";
+import { kvPut, kvGet, kvConfigured } from "./lib/kv.mjs";
 import { log } from "./lib/util.mjs";
 import { buildConcallSummary } from "./lib/summary.mjs";
 
@@ -86,6 +86,17 @@ async function main() {
       let partial = null;
       try { partial = JSON.parse(await readFile(join(dirname(path), "partial.json"), "utf8")); } catch { /* not partial */ }
       const isPartial = !!(partial && partial.partial);
+      // Retain the cross-quarter prior for call-over-call: if the currently-stored report is a
+      // DIFFERENT quarter than the one we're about to publish, copy it to report-prev:<slug> first.
+      // A same-quarter Regenerate must NOT clobber that prior. Best-effort — never blocks the publish.
+      try {
+        const existing = await kvGet(`report:${slug}`);
+        if (existing) {
+          const prevQ = JSON.parse(existing)?.meta?.quarter;
+          const newQ = rep?.meta?.quarter;
+          if (prevQ && newQ && prevQ !== newQ) { await kvPut(`report-prev:${slug}`, existing); log.ok(`KV report-prev:${slug} retained (${prevQ} → ${newQ})`); }
+        }
+      } catch (e) { log.warn(`prior retention skipped (non-fatal): ${e.message}`); }
       await kvPut(`report:${slug}`, content);
       const doneStatus = { state: "done", stage: "done", updated_at: new Date().toISOString(), generated_at, message: isPartial ? "Report ready — some data was unavailable and left blank." : "Report ready." };
       if (isPartial) { doneStatus.partial = true; doneStatus.degraded_count = Array.isArray(partial.degraded) ? partial.degraded.length : 0; }

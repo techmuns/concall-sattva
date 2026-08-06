@@ -366,6 +366,87 @@ function keywordsCatalystsSection(report) {
   return sectionCard("Keywords & Catalysts", `${kwBlock}${catBlock}`);
 }
 
+// ── Call vs Last Call (deterministic call-over-call diff) ─────────────────────
+const VERDICT_DIR_STYLES = {
+  upgrade: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  downgrade: "bg-rose-50 text-rose-700 ring-rose-200",
+  unchanged: "bg-slate-100 text-slate-600 ring-slate-200",
+};
+const GUIDANCE_CHANGE_STYLES = {
+  raised: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  cut: "bg-rose-50 text-rose-700 ring-rose-200",
+  maintained: "bg-slate-100 text-slate-600 ring-slate-200",
+  restated: "bg-blue-50 text-blue-700 ring-blue-200",
+  new: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  dropped: "bg-amber-50 text-amber-700 ring-amber-200",
+};
+const DELIVERY_STYLES = {
+  delivered: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  missed: "bg-rose-50 text-rose-700 ring-rose-200",
+  pending: "bg-blue-50 text-blue-700 ring-blue-200",
+  unclear: "bg-slate-100 text-slate-500 ring-slate-200",
+};
+
+/**
+ * Call vs Last Call — the deterministic diff against the previous quarter's report: a verdict-change
+ * chip, guidance revisions, guidance delivered-vs-promised, theme shifts, and the note. Shown ONLY
+ * when call_over_call.has_prior (first analysis / no prior → render nothing, no nav entry).
+ */
+function callVsLastCallSection(report) {
+  const c = report && report.call_over_call;
+  if (!c || !c.has_prior) return ""; // no prior call on record → render nothing
+  const ARROW = "→";
+  const vc = c.verdict_change;
+  const verdictChip = vc
+    ? `${ringChip(`${dash(vc.from)} ${ARROW} ${dash(vc.to)}`, VERDICT_DIR_STYLES[vc.direction] || VERDICT_DIR_STYLES.unchanged)}<span class="text-xs text-slate-400">${escapeHtml(dash(vc.direction))}</span>`
+    : `<span class="text-sm text-slate-400">—</span>`;
+
+  const gc = Array.isArray(c.guidance_changes) ? c.guidance_changes : [];
+  const gcBlock = gc.length
+    ? table(["Guidance metric", "Prior → Current", "Change"], gc.map((g) => [
+        `<span class="font-medium text-slate-800">${escapeHtml(dash(g.metric))}</span>`,
+        `<span class="font-mono text-slate-600">${escapeHtml(dash(g.prior_value))} ${ARROW} ${escapeHtml(dash(g.current_value))}</span>`,
+        ringChip(g.change, GUIDANCE_CHANGE_STYLES[g.change] || GUIDANCE_CHANGE_STYLES.maintained),
+      ]))
+    : empty("No guidance changes.");
+
+  const fmtN = (v) => (typeof v === "number" && isFinite(v) ? String(v) : "—");
+  const gd = Array.isArray(c.guidance_delivery) ? c.guidance_delivery : [];
+  const gdBlock = gd.length
+    ? table(["Prior guidance", "Horizon", "Guided vs Actual", "Delivery"], gd.map((g) => [
+        `<span class="font-medium text-slate-800">${escapeHtml(dash(g.metric))}</span>`,
+        `<span class="font-mono text-slate-500">${escapeHtml(dash(g.horizon))}</span>`,
+        `<span class="font-mono text-slate-600">${fmtN(g.guided_value)} vs ${fmtN(g.actual_value)}</span>`,
+        ringChip(g.status, DELIVERY_STYLES[g.status] || DELIVERY_STYLES.unclear),
+      ]))
+    : empty("No prior guidance to check.");
+
+  const themeList = (label, items, cls) => (Array.isArray(items) && items.length)
+    ? `<div><span class="text-xs font-semibold text-slate-500">${label}</span><div class="mt-1.5 flex flex-wrap gap-1.5">${items.map((t) => `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs ring-1 ring-inset ${cls}">${escapeHtml(dash(t))}</span>`).join("")}</div></div>`
+    : "";
+  const flips = Array.isArray(c.stance_flips) ? c.stance_flips : [];
+  const flipsBlock = flips.length
+    ? `<div><span class="text-xs font-semibold text-slate-500">Stance flips</span><div class="mt-1.5 flex flex-col gap-1">${flips.map((f) => `<span class="text-xs text-slate-600">${escapeHtml(dash(f.theme))}: <span class="font-medium">${escapeHtml(dash(f.from))}</span> ${ARROW} <span class="font-medium">${escapeHtml(dash(f.to))}</span></span>`).join("")}</div></div>`
+    : "";
+  const themesRow = [
+    themeList("New themes", c.themes_added, "bg-emerald-50 text-emerald-700 ring-emerald-200"),
+    themeList("Dropped themes", c.themes_dropped, "bg-amber-50 text-amber-700 ring-amber-200"),
+    flipsBlock,
+  ].filter(Boolean).join("");
+  const themesBlock = themesRow ? `<div class="mt-6 grid sm:grid-cols-3 gap-4">${themesRow}</div>` : "";
+
+  const body = `
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4 text-sm text-slate-500">
+      <div>vs <span class="font-semibold text-slate-700">${escapeHtml(dash(c.prior_quarter))}</span></div>
+      <div class="flex items-center gap-2">Verdict: ${verdictChip}</div>
+    </div>
+    ${c.note ? `<p class="mb-5 text-sm text-slate-600">${escapeHtml(c.note)}</p>` : ""}
+    <div class="mb-6"><h4 class="text-sm font-semibold text-slate-600 mb-3">Guidance changes</h4>${gcBlock}</div>
+    <div><h4 class="text-sm font-semibold text-slate-600 mb-3">Guidance delivered vs promised</h4>${gdBlock}</div>
+    ${themesBlock}`;
+  return sectionCard("Call vs Last Call", body);
+}
+
 // ── 4 · C.1 Guidance ────────────────────────────────────────────────────────
 function typeChip(type) {
   if (type === "hard") {
@@ -1063,17 +1144,23 @@ function hasKeywordsOrCatalysts(report) {
   return !!((Array.isArray(c?.keyword_hits) && c.keyword_hits.length) || (Array.isArray(c?.catalysts) && c.catalysts.length));
 }
 
+/** True when the report carries a call-over-call diff with a prior on record. */
+function hasCallOverCall(report) {
+  return !!(report && report.call_over_call && report.call_over_call.has_prior);
+}
+
 /**
  * The scroll-spy nav for THIS report. Sections that post-date the original template — Earnings (needs
- * an `earnings` block) and Keywords (needs keyword_hits/catalysts) — are inserted only when the report
- * actually carries them, so older cached reports get no dead nav link / missing scroll-spy target.
- * app.js consumes this, not REPORT_SECTIONS.
+ * an `earnings` block), Keywords (needs keyword_hits/catalysts), and Call vs Last (needs a prior on
+ * record) — are inserted only when the report actually carries them, so older cached / first-run
+ * reports get no dead nav link / missing scroll-spy target. app.js consumes this, not REPORT_SECTIONS.
  */
 export function reportSections(report) {
   const out = REPORT_SECTIONS.slice();
   const insertAfter = (id, entry) => { const i = out.findIndex((s) => s.id === id); if (i >= 0) out.splice(i + 1, 0, entry); };
   if (report && report.earnings) insertAfter("sec-about", { id: "sec-earnings", label: "Earnings" });
   if (hasKeywordsOrCatalysts(report)) insertAfter("sec-concall", { id: "sec-keywords", label: "Keywords" });
+  if (hasCallOverCall(report)) insertAfter(hasKeywordsOrCatalysts(report) ? "sec-keywords" : "sec-concall", { id: "sec-callovercall", label: "Call vs Last" });
   return out;
 }
 
@@ -1098,6 +1185,8 @@ export function renderReport(report) {
     ].join("\n")),
     // Keywords & Catalysts only when the report carries them (older reports → render nothing, no anchor).
     hasKeywordsOrCatalysts(r) ? anchor("sec-keywords", keywordsCatalystsSection(r)) : "",
+    // Call vs Last Call only when a prior is on record (first analysis → render nothing, no anchor).
+    hasCallOverCall(r) ? anchor("sec-callovercall", callVsLastCallSection(r)) : "",
     anchor("sec-thesis", thesisAntiThesisSection(r)),
     anchor("sec-model", financialModelSection(r)),
     anchor("sec-valuation", valuationSection(r)),

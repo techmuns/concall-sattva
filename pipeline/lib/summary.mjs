@@ -100,6 +100,8 @@ export function buildConcallSummary(rep, { partial = false } = {}) {
   const meta = r.meta || {};
   const concall = r.concall || {};
   const earnings = r.earnings || {}; // the Earnings Hub block (absent on reports generated before it)
+  const coc = r.call_over_call || {}; // deterministic call-over-call diff (has_prior:false / absent → all zero)
+  const cocCount = (list, k, prop) => arr(list).filter((x) => x && x[prop] === k).length;
   const slug = meta.slug ?? null;
 
   return {
@@ -127,6 +129,12 @@ export function buildConcallSummary(rep, { partial = false } = {}) {
     yoy: { revenue_pct: earnings.yoy?.revenue_pct ?? null, pat_pct: earnings.yoy?.pat_pct ?? null },
     surprise: { pat_pct: earnings.consensus?.pat_surprise_pct ?? null }, // consensus PAT surprise, %
     post_result_return_pct: earnings.post_result_return_pct ?? null,     // share-price move since results, %
+    // Call-over-call signals (additive; null/0 on the first analysis or reports without the diff).
+    verdict_change: coc.verdict_change ?? null,                          // { from, to, direction } | null
+    guidance_raised: cocCount(coc.guidance_changes, "raised", "change"),
+    guidance_cut: cocCount(coc.guidance_changes, "cut", "change"),
+    guidance_delivered: cocCount(coc.guidance_delivery, "delivered", "status"),
+    guidance_missed: cocCount(coc.guidance_delivery, "missed", "status"),
     partial: !!partial,
     report_path: slug ? `#/report/${slug}` : null,
   };

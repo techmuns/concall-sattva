@@ -152,5 +152,39 @@ const valid = (r) => validate(schema, r, schema).length === 0;
   ok(Array.isArray(s.report.concall.keyword_hits) && Array.isArray(s.report.concall.catalysts), "concall skeleton includes keyword_hits + catalysts as []");
 }
 
+// call_over_call is OPTIONAL + BEST-EFFORT: a malformed block → { has_prior:false } skeleton, partial, never fatal
+{
+  const r = clone();
+  r.call_over_call = "totally broken";
+  const s = salvageReport(r, schema);
+  ok(s.ok && valid(s.report), "broken call_over_call → salvaged to skeleton, valid + ok (not fatal)");
+  ok(s.report.call_over_call && s.report.call_over_call.has_prior === false, "call_over_call replaced with the has_prior:false skeleton");
+  ok(s.degraded.some((d) => d.startsWith("call_over_call")), "call_over_call degradation recorded → report reads partial");
+}
+
+// an ABSENT call_over_call (legacy / first-run report) is VALID as-is — not materialized, not marked partial
+{
+  const r = clone();
+  delete r.call_over_call; // the sample has none anyway; assert the optional section stays absent
+  const s = salvageReport(r, schema);
+  ok(s.ok && valid(s.report), "absent call_over_call → valid + ok");
+  ok(!("call_over_call" in s.report), "absent optional call_over_call is left out (no spurious skeleton)");
+  ok(!s.degraded.some((d) => d.startsWith("call_over_call")), "absent call_over_call is NOT recorded as degraded (report stays complete)");
+}
+
+// a VALID call_over_call block passes through untouched (has_prior:true diff survives salvage)
+{
+  const r = clone();
+  r.call_over_call = { has_prior: true, prior_quarter: "Q3FY26", current_quarter: "Q4FY26",
+    verdict_change: { from: "Buy-watch", to: "Hold-watch", direction: "downgrade" },
+    guidance_changes: [{ metric: "Revenue growth", prior_value: "15%", current_value: "18%", change: "raised" }],
+    guidance_delivery: [{ metric: "EBITDA margin", horizon: "FY26", guided_value: 25, actual_value: 20, status: "missed" }],
+    themes_added: ["Agrochem"], themes_dropped: [], stance_flips: [], note: "Downgraded to Hold-watch." };
+  const s = salvageReport(r, schema);
+  ok(s.ok && valid(s.report), "valid call_over_call diff → valid + ok");
+  ok(s.report.call_over_call.has_prior === true && s.report.call_over_call.verdict_change.direction === "downgrade", "valid call_over_call preserved (not degraded to skeleton)");
+  ok(!s.degraded.some((d) => d.startsWith("call_over_call")), "a valid call_over_call is not recorded as degraded");
+}
+
 console.log(fails === 0 ? "\nSALVAGE (best-effort partial) OFFLINE TESTS OK" : `\n${fails} FAILURE(S)`);
 process.exit(fails ? 1 : 0);

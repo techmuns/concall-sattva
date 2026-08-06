@@ -57,6 +57,9 @@ const SECTION_SKELETONS = {
     consensus: { revenue_est: null, pat_est: null, revenue_surprise_pct: null, pat_surprise_pct: null, source: null },
     post_result_return_pct: null,
   }),
+  // call_over_call is a DETERMINISTIC diff vs the prior quarter (optional, added late): a malformed or
+  // absent block degrades to has_prior:false rather than hard-failing. NOT in LOAD_BEARING below.
+  call_over_call: () => ({ has_prior: false }),
 };
 // LOAD-BEARING: if a violation remains under one of these after salvage, we hard-fail (never fake it).
 const LOAD_BEARING = ["$.meta", "$.financials", "$.key_takeaways", "$.next_steps"];
@@ -105,10 +108,15 @@ export function salvageReport(report, schema) {
     }
   }
 
-  // 4 · coarse fallback — any best-effort SECTION still invalid → schema-valid empty skeleton
+  // 4 · coarse fallback — any best-effort SECTION still invalid → schema-valid empty skeleton.
+  // An OPTIONAL section (not in root `required`, e.g. call_over_call) that is simply absent is valid
+  // as-is — don't materialize a skeleton for it, or every legacy/first-run report reads as "partial".
   for (const sec of Object.keys(SECTION_SKELETONS)) {
     const node = schema.properties && schema.properties[sec];
-    if (node && validate(node, r[sec], schema).length) { r[sec] = SECTION_SKELETONS[sec](); degraded.push(`${sec}: replaced with empty (unavailable)`); }
+    if (!node) continue;
+    const required = Array.isArray(schema.required) && schema.required.includes(sec);
+    if (!required && !(sec in r)) continue; // absent optional section is fine — leave it out
+    if (validate(node, r[sec], schema).length) { r[sec] = SECTION_SKELETONS[sec](); degraded.push(`${sec}: replaced with empty (unavailable)`); }
   }
 
   // 5 · publish ONLY if the salvaged report is genuinely schema-valid (not merely free of load-bearing

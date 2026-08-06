@@ -15,12 +15,40 @@ import { callLLMStructured, estimateLLMCost, llmApiKey, llmApiKeyEnvName, llmMod
 import { TAKEAWAYS_JSON_SCHEMA } from "./lib/model-schema.mjs";
 import { buildFinalizeMessages, assembleKeyTakeaways, validateFull, stripInternal } from "./lib/model-assemble.mjs";
 import { salvageReport } from "./lib/salvage.mjs";
+import { compareReports } from "./lib/callovercall.mjs";
+import { kvGet, kvConfigured } from "./lib/kv.mjs";
 import { findOutDir } from "./lib/out.mjs";
 import { log } from "./lib/util.mjs";
 
 const OUT_ROOT = fileURLToPath(new URL("./out/", import.meta.url));
 const SCHEMA_PATH = fileURLToPath(new URL("../public/data/report.schema.json", import.meta.url));
 const LLM_MODEL = llmModel();
+
+/** Read a KV report key and parse it; null on absent/unparseable. */
+async function readKvReport(key) {
+  const raw = await kvGet(key);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+/**
+ * Diff `current` against the previous quarter's report retained in KV. The stored report:<slug> is the
+ * prior when it's a different quarter; on a same-quarter Regenerate we fall back to report-prev:<slug>
+ * (kv-put retains the cross-quarter prior there). Any KV error / no prior / same quarter → has_prior:false.
+ */
+async function computeCallOverCall(current) {
+  const slug = current?.meta?.slug;
+  const curQ = current?.meta?.quarter;
+  if (!slug || !kvConfigured()) return { has_prior: false };
+  try {
+    let prior = await readKvReport(`report:${slug}`);
+    if (!prior || prior.meta?.quarter === curQ) prior = await readKvReport(`report-prev:${slug}`);
+    return prior && prior.meta?.quarter && prior.meta.quarter !== curQ ? compareReports(prior, current) : { has_prior: false };
+  } catch (e) {
+    log.warn(`call-over-call skipped (KV read failed): ${e.message}`);
+    return { has_prior: false };
+  }
+}
 
 async function main() {
   const arg = (process.argv[2] || process.env.COMPANY || "").trim();
@@ -65,6 +93,13 @@ async function main() {
   warnings.forEach((w) => log.warn(w));
   log.ok(`${withTakeaways.key_takeaways.length} key takeaways`);
   log.info(`tokens: in ${cost.inTok} / out ${cost.outTok} · est. cost $${cost.usd.toFixed(4)} (priced as ${cost.priced_as})`);
+
+  // ── call-over-call intelligence (DETERMINISTIC; diffs the retained prior report in KV) ──
+  // Part of the validated, published report. Needs a prior on record → populates from the 2nd analysis
+  // onward. Any KV problem / no prior / same-quarter regenerate → { has_prior:false }; never fails finalize.
+  withTakeaways.call_over_call = await computeCallOverCall(withTakeaways);
+  if (withTakeaways.call_over_call.has_prior) log.ok(`call-over-call vs ${withTakeaways.call_over_call.prior_quarter}: ${withTakeaways.call_over_call.note}`);
+  else log.info("call-over-call: no prior call on record (first analysis / same-quarter / KV unavailable)");
 
   // ── validate the COMPLETE report end-to-end ──
   withTakeaways._step9_finalize = { model, tokens: { in: cost.inTok, out: cost.outTok }, est_cost_usd: Number(cost.usd.toFixed(4)), finalized_at: new Date().toISOString() };

@@ -119,6 +119,7 @@ jobs:
           node pipeline/test/returns.test.mjs
           node pipeline/test/keywords.test.mjs
           node pipeline/test/catalysts.test.mjs
+          node pipeline/test/callovercall.test.mjs
           node worker/test/worker.test.mjs
           node worker/test/analyze.test.mjs
           node worker/test/export.test.mjs
