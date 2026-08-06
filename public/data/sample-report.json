@@ -106,7 +106,50 @@
     "analyst_tone": {
       "hot_themes": ["cGMP-4 ramp timeline", "FY27 margin bridge to 25%", "R32 pricing floor", "Net debt trajectory"],
       "qa_tenor": "constructive"
-    }
+    },
+    "keyword_hits": [
+      { "keyword": "volume growth", "present": false, "count": 0, "sample": null },
+      { "keyword": "new", "present": true, "count": 3, "sample": "Two molecules moved to commercial supply this quarter and a third is in validation; new CDMO wins keep coming." },
+      { "keyword": "debt reduction", "present": false, "count": 0, "sample": null },
+      { "keyword": "expansion", "present": true, "count": 2, "sample": "The Dahej cGMP-4 expansion was commissioned on schedule and ramps from H2FY27." },
+      { "keyword": "capabilities", "present": false, "count": 0, "sample": null },
+      { "keyword": "price hike", "present": false, "count": 0, "sample": null },
+      { "keyword": "disruption", "present": false, "count": 0, "sample": null },
+      { "keyword": "operating leverage", "present": true, "count": 1, "sample": "Operating leverage on the new blocks lifts EBITDA margin toward 25% in FY27." },
+      { "keyword": "vision", "present": false, "count": 0, "sample": null }
+    ],
+    "catalysts": [
+      {
+        "catalyst": "Dahej cGMP-4 block commissioned; commercial supply from H2FY27",
+        "keywords_matched": ["new", "expansion"],
+        "stage": "Commissioned",
+        "confidence": "High",
+        "timing": "H2FY27",
+        "evidence": "The new Dahej block is mechanically complete and management confirmed commercial supply from the second half of FY27.",
+        "quote": "The cGMP-4 block is mechanically complete and we have confirmed commercial supply from the second half of FY27.",
+        "source": "Transcript"
+      },
+      {
+        "catalyst": "Blended EBITDA margin toward 25% on richer CDMO mix",
+        "keywords_matched": ["operating leverage"],
+        "stage": "Ramping",
+        "confidence": "Medium",
+        "timing": "FY27",
+        "evidence": "Management guided blended EBITDA margin toward 25% in FY27 as high-value CDMO mix rises and operating leverage builds on the new blocks.",
+        "quote": "We expect blended EBITDA margins to move towards 25 percent in FY27 as the high-value CDMO mix rises.",
+        "source": "Transcript"
+      },
+      {
+        "catalyst": "New CDMO molecules moving to commercial supply",
+        "keywords_matched": ["new"],
+        "stage": "In progress",
+        "confidence": "High",
+        "timing": "Next 2-3 years",
+        "evidence": "Two molecules moved to commercial supply this quarter with a third in validation, widening the order book.",
+        "quote": "Two molecules moved to commercial supply this quarter and a third is in validation.",
+        "source": "Transcript"
+      }
+    ]
   },
 
   "thesis": [

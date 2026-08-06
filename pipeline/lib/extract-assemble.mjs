@@ -151,6 +151,7 @@ export function verifyQuotes(report, sourceText) {
   (c.guidance || []).forEach(check);
   (c.themes || []).forEach(check);
   (c.thesis_triggers || []).forEach(check);
+  (c.catalysts || []).forEach(check); // catalyst quotes get the same Ctrl+F guarantee
   return { report, kept, dropped };
 }
 

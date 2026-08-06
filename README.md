@@ -24,11 +24,17 @@ Cloudflare Worker that also owns the `/api/*` routes.
    straight to the finished report. A run that can't be resolved surfaces a clean, themed error.
 3. **Report** — institutional presentation: sticky scroll-spy section nav, right-aligned tabular
    numbers, an **Earnings** hub (latest reported quarter vs the year-ago quarter with colour-coded YoY,
-   the analyst-consensus surprise, a beat/miss read, and the post-result share-price return), an
-   **editable** financial model + live valuation, and the verdict. Header actions: **Export PDF**,
-   **Export Excel**, **Regenerate**, and back-to-library. Older cached reports have no `earnings` block,
-   so the Earnings section is skipped cleanly when absent; the consensus/return fields degrade to "—"
-   when a source is unavailable.
+   the analyst-consensus surprise, a beat/miss read, and the post-result share-price return), a
+   **Keywords & Catalysts** section (Sattva's fixed keyword scan + catalysts extracted from the call
+   with stage / confidence / timing), an **editable** financial model + live valuation, and the verdict.
+   Header actions: **Export PDF**, **Export Excel**, **Regenerate**, and back-to-library. Sections that
+   post-date the template (Earnings, Keywords & Catalysts) are skipped cleanly on older cached reports
+   that lack those fields; best-effort fields degrade to "—" when a source is unavailable.
+
+   The **Keyword & Catalyst engine** has two parts: a DETERMINISTIC keyword scan (no LLM) over
+   `CONCALL_KEYWORDS` (a single editable list in `pipeline/lib/keywords.mjs`), and a best-effort,
+   ISOLATED catalyst extraction from the call. Catalysts are scoped to the concall transcript / PPT
+   already fetched — **annual-report catalysts are a future add.**
 
 The client language never exposes internals (no “GitHub Actions” / “KV” / “workflow”).
 
@@ -156,7 +162,8 @@ Each **summary** item (v1):
 | `tags` | string[] | up to 6 concall classification tags |
 | `result` | `"Beat"` \| `"Miss"` \| `"In-line"` \| null | the earnings beat/miss read (`earnings.beat_miss.overall`) — consensus-driven when available, else the classification-tag heuristic; null on reports with no `earnings` |
 | `guidance_headline` | `{ metric, horizon, value, type }` \| null | the headline guidance line (prefers a hard number) |
-| `top_catalyst` | `{ trigger }` \| `{ metric, yoy_delta }` \| null | the strongest fired trigger, else the first expansion flag |
+| `top_catalyst` | `{ catalyst, stage, confidence, timing }` \| `{ trigger }` \| `{ metric, yoy_delta }` \| null | the strongest extracted catalyst (best confidence, then earliest timing); falls back to a fired thesis trigger, else the first expansion flag, on reports with no catalysts |
+| `keywords_present` | integer | how many of Sattva's fixed keywords were found in the concall (0 on reports before the Keyword & Catalyst engine) |
 | `top_risk` | string \| null | the first concall risk |
 | `reported` | `{ revenue, pat }` (each number \| null) | the reported quarter's headline numbers (INR cr), from `earnings.reported` |
 | `yoy` | `{ revenue_pct, pat_pct }` (each number \| null) | year-on-year growth for revenue and PAT, from `earnings.yoy` |
@@ -165,9 +172,11 @@ Each **summary** item (v1):
 | `partial` | bool | some best-effort fields were unavailable and left blank |
 | `report_path` | string \| null | `#/report/<slug>` — the in-app drill-down |
 
-`reported`, `yoy`, `surprise`, and `post_result_return_pct` are **additive** — the feed stays
-`version: 1`, and each fills with `null` on reports generated before the Earnings Hub (or before its
-consensus / post-result-return step), so existing consumers are unaffected.
+`reported`, `yoy`, `surprise`, `post_result_return_pct`, and `keywords_present` are **additive** — the
+feed stays `version: 1`, and each fills with `null`/`0` on reports generated before the relevant step
+(Earnings Hub, its consensus / post-result-return step, or the Keyword & Catalyst engine), so existing
+consumers are unaffected. `top_catalyst` gained a richer `{ catalyst, stage, confidence, timing }`
+shape but still returns the old trigger/expansion-flag shapes on reports without catalysts.
 
 **Drill-down:** the OS opens a company by combining this dashboard's origin with the item's
 `report_path` — `<this-dashboard-origin>/#/report/<slug>` (equivalently `origin + report_path`). This
@@ -199,6 +208,8 @@ pipeline/                          Node ESM pipeline (fetch → extract → rese
   lib/earnings.mjs                 assembleEarnings — the Earnings Hub block (quarter + YoY + surprise, pure)
   lib/consensus.mjs                best-effort analyst-consensus estimate extraction (web; isolated)
   lib/returns.mjs                  pure post-result share-price return math (Yahoo chart parse, unit-tested)
+  lib/keywords.mjs                 CONCALL_KEYWORDS + scanKeywords — deterministic keyword scan (pure)
+  lib/catalysts.mjs                best-effort concall catalyst extraction (isolated; pure assemble)
 ```
 
 ## Local development

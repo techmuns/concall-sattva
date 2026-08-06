@@ -49,8 +49,41 @@ function guidanceHeadlineOf(concall) {
   };
 }
 
-/** The single strongest catalyst: a fired thesis trigger, else the first expansion flag, else null. */
+const CONFIDENCE_RANK = { High: 0, Medium: 1, Low: 2 };
+
+/** A sortable rank for a catalyst timing (smaller = earlier). Reads a fiscal year + optional H/Q;
+ *  anything without an FY (e.g. "Next 2-3 years" / null) sorts last. Pure. */
+function timingRank(timing) {
+  const s = String(timing || "");
+  const fy = /FY\s?(\d{2})/i.exec(s);
+  if (!fy) return Number.POSITIVE_INFINITY;
+  let rank = Number(fy[1]) * 4; // FY year × 4 quarters
+  const q = /Q([1-4])/i.exec(s);
+  const h = /H([12])/i.exec(s);
+  if (q) rank += Number(q[1]) - 1;
+  else if (h) rank += (Number(h[1]) - 1) * 2; // H1 → +0, H2 → +2
+  return rank; // a bare FY sorts at the start of that year
+}
+
+/** The best extracted catalyst: highest confidence (High>Medium>Low), then earliest timing. */
+function bestCatalyst(concall) {
+  const list = arr(concall.catalysts).filter((x) => x && typeof x.catalyst === "string" && x.catalyst.trim());
+  if (!list.length) return null;
+  const x = list.slice().sort((a, b) => {
+    const cr = (CONFIDENCE_RANK[a.confidence] ?? 3) - (CONFIDENCE_RANK[b.confidence] ?? 3);
+    return cr !== 0 ? cr : timingRank(a.timing) - timingRank(b.timing);
+  })[0];
+  return { catalyst: x.catalyst, stage: x.stage ?? null, confidence: x.confidence ?? null, timing: x.timing ?? null };
+}
+
+/**
+ * The single strongest catalyst. PREFER the extracted concall.catalysts (best by confidence, then
+ * earliest timing) → { catalyst, stage, confidence, timing }; fall back to a fired thesis trigger,
+ * else the first expansion flag, so reports without catalysts (older, or none surfaced) keep working.
+ */
 function topCatalystOf(concall) {
+  const best = bestCatalyst(concall);
+  if (best) return best;
   const fired = arr(concall.thesis_triggers).find((t) => t && t.flag === "Yes");
   if (fired) return { trigger: fired.trigger ?? null };
   const flag = arr(concall.expansion_flags)[0];
@@ -87,6 +120,7 @@ export function buildConcallSummary(rep, { partial = false } = {}) {
     result: (earnings.beat_miss?.overall ?? null) ?? resultOf(concall),
     guidance_headline: guidanceHeadlineOf(concall),
     top_catalyst: topCatalystOf(concall),
+    keywords_present: arr(concall.keyword_hits).filter((k) => k && k.present).length, // Sattva keyword scan hit count
     top_risk: arr(concall.risks)[0]?.risk ?? null,
     // Earnings-derived headline numbers (additive, v1-compatible; null on reports without `earnings`).
     reported: { revenue: earnings.reported?.revenue ?? null, pat: earnings.reported?.pat ?? null },

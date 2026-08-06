@@ -30,7 +30,8 @@ ok(s.headline === sample.key_takeaways[0], "sample: headline is key_takeaways[0]
 ok(Array.isArray(s.tags) && s.tags.length === 3 && s.tags[0] === "In-line quarter", "sample: tags from classification[].tag");
 ok(s.result === "In-line", "sample: result normalised from the 'In-line quarter' tag");
 ok(s.guidance_headline && s.guidance_headline.metric === "EBITDA margin" && s.guidance_headline.value === "~25%" && s.guidance_headline.type === "hard" && s.guidance_headline.horizon === "FY27", "sample: guidance_headline prefers the first HARD item with a value");
-ok(s.top_catalyst && s.top_catalyst.trigger === "cGMP-4 commissioned on schedule", "sample: top_catalyst is the first 'Yes' thesis trigger");
+ok(s.top_catalyst && s.top_catalyst.catalyst === "Dahej cGMP-4 block commissioned; commercial supply from H2FY27" && s.top_catalyst.stage === "Commissioned" && s.top_catalyst.confidence === "High" && s.top_catalyst.timing === "H2FY27", "sample: top_catalyst prefers concall.catalysts (best confidence, earliest timing)");
+ok(s.keywords_present === 3, "sample: keywords_present counts the present keyword_hits (3)");
 ok(s.top_risk === "cGMP-4 ramp slips or runs below target utilisation", "sample: top_risk is risks[0].risk");
 ok(s.partial === false, "sample: partial defaults false when opts omitted");
 ok(s.report_path === "#/report/navin-fluorine-international", "sample: report_path = #/report/<slug>");
@@ -38,7 +39,21 @@ ok(s.reported.revenue === 700 && s.reported.pat === 95, "sample: reported {reven
 ok(s.yoy.revenue_pct === 22 && s.yoy.pat_pct === 21.8, "sample: yoy {revenue_pct,pat_pct} from earnings.yoy");
 ok(s.surprise.pat_pct === 1.1, "sample: surprise.pat_pct from earnings.consensus.pat_surprise_pct");
 ok(s.post_result_return_pct === 3.4, "sample: post_result_return_pct from earnings.post_result_return_pct");
-ok(Object.prototype.hasOwnProperty.call(s, "surprise") && Object.keys(s).length === 22, "sample: v1 shape has exactly the 22 fields (surprise + post_result_return_pct additive)");
+ok(Object.prototype.hasOwnProperty.call(s, "keywords_present") && Object.keys(s).length === 23, "sample: v1 shape has exactly the 23 fields (keywords_present additive)");
+
+// top_catalyst precedence: catalysts win over the trigger/flag heuristic; fall back when there are none
+ok(buildConcallSummary({ concall: { catalysts: [{ catalyst: "New line", stage: "Ramping", confidence: "High", timing: "FY27" }], thesis_triggers: [{ trigger: "T", flag: "Yes" }] } }).top_catalyst.catalyst === "New line", "top_catalyst: a catalyst wins over a fired thesis trigger");
+ok(buildConcallSummary({ concall: { thesis_triggers: [{ trigger: "Fired", flag: "Yes" }] } }).top_catalyst.trigger === "Fired", "top_catalyst: no catalysts → falls back to a fired thesis trigger");
+ok(buildConcallSummary({ concall: { expansion_flags: [{ metric: "Capacity", yoy_delta: "+9%" }] } }).top_catalyst.metric === "Capacity", "top_catalyst: no catalysts/triggers → first expansion flag");
+{
+  // confidence dominates, then earliest timing
+  const t = buildConcallSummary({ concall: { catalysts: [
+    { catalyst: "late-high", stage: "Announced", confidence: "High", timing: "FY29" },
+    { catalyst: "early-high", stage: "Announced", confidence: "High", timing: "H1FY27" },
+    { catalyst: "early-low", stage: "Announced", confidence: "Low", timing: "Q1FY26" },
+  ] } });
+  ok(t.top_catalyst.catalyst === "early-high", "top_catalyst: highest confidence first, then earliest timing");
+}
 
 // partial threads through
 ok(buildConcallSummary(sample, { partial: true }).partial === true, "partial:true is carried onto the card");
@@ -74,6 +89,7 @@ ok(p.top_catalyst && p.top_catalyst.metric === "Capacity" && p.top_catalyst.yoy_
 ok(p.top_risk === null, "ppt: empty risks → top_risk null");
 ok(p.reported.revenue === null && p.reported.pat === null && p.yoy.revenue_pct === null && p.yoy.pat_pct === null, "ppt: no earnings block → reported/yoy null-filled");
 ok(p.surprise.pat_pct === null && p.post_result_return_pct === null, "ppt: no earnings → surprise.pat_pct + post_result_return_pct null");
+ok(p.keywords_present === 0, "ppt: no keyword_hits → keywords_present 0");
 ok(p.partial === true && p.report_path === "#/report/acme-ltd", "ppt: partial threaded, report_path built");
 
 // short conviction_note passes through unchanged (only long ones are capped)
@@ -88,6 +104,7 @@ const e = buildConcallSummary({});
 ok(e.slug === null && e.company === null && e.sector === null && e.verdict === null && e.verdict_note === null && e.headline === null, "empty {}: identity/verdict/headline all null");
 ok(Array.isArray(e.tags) && e.tags.length === 0, "empty {}: tags degrades to [] (not null)");
 ok(e.result === null && e.guidance_headline === null && e.top_catalyst === null && e.top_risk === null, "empty {}: derived fields all null");
+ok(e.keywords_present === 0, "empty {}: keywords_present 0");
 ok(e.reported.revenue === null && e.reported.pat === null && e.yoy.revenue_pct === null && e.yoy.pat_pct === null, "empty {}: reported/yoy objects present with null leaves");
 ok(e.surprise.pat_pct === null && e.post_result_return_pct === null, "empty {}: surprise.pat_pct + post_result_return_pct null");
 ok(e.partial === false && e.report_path === null, "empty {}: partial false, report_path null when slug is absent");

@@ -132,5 +132,25 @@ const valid = (r) => validate(schema, r, schema).length === 0;
   ok(s.degraded.some((d) => d.startsWith("earnings")), "missing earnings recorded as degraded");
 }
 
+// keyword_hits / catalysts are BEST-EFFORT arrays: malformed items dropped (partial), never fatal
+{
+  const r = clone();
+  r.concall.keyword_hits.push({ keyword: "bad", present: "yes", count: "lots", sample: 3 }); // wrong types
+  r.concall.catalysts.push({ catalyst: "bad", stage: "Nope" }); // bad enum + missing required fields
+  const s = salvageReport(r, schema);
+  ok(s.ok && valid(s.report), "malformed keyword_hit + catalyst → dropped, report still valid + ok");
+  ok(s.report.concall.keyword_hits.length === 9 && s.report.concall.catalysts.length === 3, "the malformed items were dropped, the good ones kept");
+  ok(s.degraded.some((d) => d.startsWith("concall.keyword_hits")) && s.degraded.some((d) => d.startsWith("concall.catalysts")), "keyword_hits + catalysts degradation recorded");
+}
+
+// a broken concall section → coarse skeleton that INCLUDES keyword_hits + catalysts (both [])
+{
+  const r = clone();
+  r.concall = "totally broken";
+  const s = salvageReport(r, schema);
+  ok(s.ok && valid(s.report), "broken concall → skeleton, valid + ok");
+  ok(Array.isArray(s.report.concall.keyword_hits) && Array.isArray(s.report.concall.catalysts), "concall skeleton includes keyword_hits + catalysts as []");
+}
+
 console.log(fails === 0 ? "\nSALVAGE (best-effort partial) OFFLINE TESTS OK" : `\n${fails} FAILURE(S)`);
 process.exit(fails ? 1 : 0);

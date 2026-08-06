@@ -17,6 +17,8 @@ import { estTokens } from "./lib/openai.mjs";
 import { callLLMStructured, estimateLLMCost, llmApiKey, llmApiKeyEnvName, llmModel, LLM_LABEL } from "./lib/llm.mjs";
 import { EXTRACTION_JSON_SCHEMA } from "./lib/extract-schema.mjs";
 import { buildMessages, assembleReport, validateBC, verifyQuotes } from "./lib/extract-assemble.mjs";
+import { scanKeywords } from "./lib/keywords.mjs";
+import { CATALYSTS_JSON_SCHEMA, buildCatalystMessages, assembleCatalysts } from "./lib/catalysts.mjs";
 import { log } from "./lib/util.mjs";
 
 const OUT_ROOT = fileURLToPath(new URL("./out/", import.meta.url));
@@ -93,6 +95,28 @@ async function main() {
 
   // ── provenance: keep only quotes that are genuinely findable in the source (guarantees Ctrl+F) ──
   const sourceText = pptOnly ? pptText : `${transcript}\n${pptText}`;
+
+  // ── Keyword & Catalyst engine (additive, ISOLATED from the extract call above) ──
+  // A deterministic keyword scan (no LLM) + a best-effort catalyst extraction grounded ONLY in the
+  // concall text (PPT when PPT-only). Any catalyst failure → [] so the run always continues. Both are
+  // attached to report.concall BEFORE verifyQuotes so catalyst quotes get the same Ctrl+F guarantee.
+  report.concall.keyword_hits = scanKeywords(sourceText);
+  report.concall.catalysts = [];
+  const catalystText = pptOnly ? pptText : transcript;
+  if (catalystText.trim().length > 200) {
+    try {
+      log.step("Extracting catalysts (best-effort, isolated)…");
+      const { data: cat } = await callLLMStructured({ apiKey, model: LLM_MODEL, messages: buildCatalystMessages(bundle, catalystText, { pptOnly }), schema: CATALYSTS_JSON_SCHEMA, schemaName: "concall_catalysts" });
+      report.concall.catalysts = assembleCatalysts(cat, { source: pptOnly ? "PPT" : "Transcript" });
+      log.ok(`catalysts: ${report.concall.catalysts.length} extracted · keywords ${report.concall.keyword_hits.filter((k) => k.present).length}/${report.concall.keyword_hits.length} present`);
+    } catch (e) {
+      log.warn(`catalyst extraction failed (non-fatal, isolated): ${e.message}`);
+      report.concall.catalysts = [];
+    }
+  } else {
+    log.info("catalysts: no usable concall text — leaving []");
+  }
+
   const vq = verifyQuotes(report, sourceText);
   log.info(`verbatim quotes: ${vq.kept} verified · ${vq.dropped} dropped (not found in source → null)`);
 
@@ -117,6 +141,7 @@ async function main() {
   console.log(`  C.7 mgmt tone    ${report.concall.management_tone.length}`);
   console.log(`  C.8 analyst      hot=${report.concall.analyst_tone.hot_themes.length} tenor=${report.concall.analyst_tone.qa_tenor}`);
   console.log(`  C.6 risks        ${report.concall.risks.length} (left empty — Step 8)`);
+  console.log(`  keywords         ${report.concall.keyword_hits.filter((k) => k.present).length}/${report.concall.keyword_hits.length} present · catalysts ${report.concall.catalysts.length}`);
   console.log(`  every C source   = "${pptOnly ? "PPT" : "Transcript"}"`);
   console.log(`\n  B+C schema validation: ${v.ok ? "PASS ✓" : "FAIL ✗"}`);
   v.errors.forEach((e) => console.log(`    ✗ ${e}`));

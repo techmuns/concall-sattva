@@ -306,6 +306,66 @@ function earningsSection(report) {
   return sectionCard("Earnings — latest quarter", body);
 }
 
+// ── Keywords & Catalysts ──────────────────────────────────────────────────────
+const CATALYST_STAGE_STYLES = {
+  "Announced": "bg-slate-100 text-slate-600 ring-slate-200",
+  "In progress": "bg-blue-50 text-blue-700 ring-blue-200",
+  "Commissioned": "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  "Ramping": "bg-violet-50 text-violet-700 ring-violet-200",
+  "Delivered": "bg-emerald-50 text-emerald-700 ring-emerald-200",
+};
+const CONFIDENCE_STYLES = {
+  High: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Medium: "bg-amber-50 text-amber-700 ring-amber-200",
+  Low: "bg-slate-100 text-slate-500 ring-slate-200",
+};
+const ringChip = (text, cls) => `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${cls}">${escapeHtml(dash(text))}</span>`;
+
+/**
+ * Keywords & Catalysts — Sattva's fixed keyword scan (present chips highlighted with a count, absent
+ * ones dimmed) + the catalysts extracted from the call (stage / confidence chips, timing, evidence,
+ * and the verbatim-quote link when present). DEFENSIVE: older reports lack these fields, so this
+ * renders NOTHING and reportSections() drops the nav entry.
+ */
+function keywordsCatalystsSection(report) {
+  const c = report && report.concall;
+  const hits = Array.isArray(c?.keyword_hits) ? c.keyword_hits : [];
+  const catalysts = Array.isArray(c?.catalysts) ? c.catalysts : [];
+  if (!hits.length && !catalysts.length) return ""; // older report → render nothing
+
+  const chips = hits.map((k) => {
+    if (k && k.present) {
+      const count = Number.isFinite(k.count) ? k.count : 0;
+      return `<span class="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-200 px-2.5 py-1 text-xs font-medium"${k.sample ? ` title="${escapeHtml(k.sample)}"` : ""}>${escapeHtml(dash(k.keyword))}<span class="font-mono text-[10px] bg-white/70 rounded px-1">${count}</span></span>`;
+    }
+    return `<span class="inline-flex items-center rounded-full bg-slate-50 text-slate-400 ring-1 ring-inset ring-slate-100 px-2.5 py-1 text-xs">${escapeHtml(dash(k && k.keyword))}</span>`;
+  }).join("");
+  const kwBlock = hits.length
+    ? `<div class="mb-6"><h4 class="text-sm font-semibold text-slate-600 mb-3">Keyword scan <span class="text-xs font-normal text-slate-400">(${hits.filter((k) => k && k.present).length}/${hits.length} present)</span></h4><div class="flex flex-wrap gap-2">${chips}</div></div>`
+    : "";
+
+  let catBlock;
+  if (catalysts.length) {
+    const rows = catalysts.map((x) => {
+      const kw = Array.isArray(x.keywords_matched) && x.keywords_matched.length
+        ? `<div class="mt-1 flex flex-wrap gap-1">${x.keywords_matched.map((k) => `<span class="rounded bg-slate-100 text-slate-500 px-1.5 py-0.5 text-[10px] font-mono">${escapeHtml(k)}</span>`).join("")}</div>`
+        : "";
+      const link = x.quote ? ` <span class="ml-1">${sourceRef({ source: x.source, quote: x.quote }, report.meta)}</span>` : "";
+      return [
+        `<div><span class="font-medium text-slate-800">${escapeHtml(dash(x.catalyst))}</span>${kw}</div>`,
+        ringChip(x.stage, CATALYST_STAGE_STYLES[x.stage] || CATALYST_STAGE_STYLES.Announced),
+        ringChip(x.confidence, CONFIDENCE_STYLES[x.confidence] || CONFIDENCE_STYLES.Low),
+        `<span class="font-mono text-slate-600">${escapeHtml(dash(x.timing))}</span>`,
+        `<div class="text-slate-600">${escapeHtml(dash(x.evidence))}${link}</div>`,
+      ];
+    });
+    catBlock = `<div><h4 class="text-sm font-semibold text-slate-600 mb-3">Catalysts</h4>${table(["Catalyst", "Stage", "Confidence", "Timing", "Evidence"], rows)}</div>`;
+  } else {
+    catBlock = `<div><h4 class="text-sm font-semibold text-slate-600 mb-3">Catalysts</h4>${empty("No forward catalysts surfaced on the call.")}</div>`;
+  }
+  return sectionCard("Keywords & Catalysts", `${kwBlock}${catBlock}`);
+}
+
 // ── 4 · C.1 Guidance ────────────────────────────────────────────────────────
 function typeChip(type) {
   if (type === "hard") {
@@ -997,16 +1057,23 @@ export const REPORT_SECTIONS = [
   { id: "sec-sources", label: "Sources" },
 ];
 
+/** True when the report carries the Keyword & Catalyst engine's output (older reports predate it). */
+function hasKeywordsOrCatalysts(report) {
+  const c = report && report.concall;
+  return !!((Array.isArray(c?.keyword_hits) && c.keyword_hits.length) || (Array.isArray(c?.catalysts) && c.catalysts.length));
+}
+
 /**
- * The scroll-spy nav for THIS report. The Earnings section exists only when the report carries an
- * `earnings` block (older cached reports predate it), so its nav entry is inserted (after About) only
- * then — no dead nav link, no missing scroll-spy target. app.js consumes this, not REPORT_SECTIONS.
+ * The scroll-spy nav for THIS report. Sections that post-date the original template — Earnings (needs
+ * an `earnings` block) and Keywords (needs keyword_hits/catalysts) — are inserted only when the report
+ * actually carries them, so older cached reports get no dead nav link / missing scroll-spy target.
+ * app.js consumes this, not REPORT_SECTIONS.
  */
 export function reportSections(report) {
-  if (!report || !report.earnings) return REPORT_SECTIONS;
   const out = REPORT_SECTIONS.slice();
-  const at = out.findIndex((s) => s.id === "sec-about");
-  out.splice(at + 1, 0, { id: "sec-earnings", label: "Earnings" });
+  const insertAfter = (id, entry) => { const i = out.findIndex((s) => s.id === id); if (i >= 0) out.splice(i + 1, 0, entry); };
+  if (report && report.earnings) insertAfter("sec-about", { id: "sec-earnings", label: "Earnings" });
+  if (hasKeywordsOrCatalysts(report)) insertAfter("sec-concall", { id: "sec-keywords", label: "Keywords" });
   return out;
 }
 
@@ -1029,6 +1096,8 @@ export function renderReport(report) {
       guidanceSection(r), themesSection(r), expansionSection(r), thesisTriggersSection(r),
       classificationSection(r), risksSection(r), managementToneSection(r), analystToneSection(r),
     ].join("\n")),
+    // Keywords & Catalysts only when the report carries them (older reports → render nothing, no anchor).
+    hasKeywordsOrCatalysts(r) ? anchor("sec-keywords", keywordsCatalystsSection(r)) : "",
     anchor("sec-thesis", thesisAntiThesisSection(r)),
     anchor("sec-model", financialModelSection(r)),
     anchor("sec-valuation", valuationSection(r)),

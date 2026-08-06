@@ -240,6 +240,40 @@
             "hot_themes": { "type": "array", "items": { "type": "string" }, "description": "Topics analysts pressed on most." },
             "qa_tenor": { "type": "string", "enum": ["skeptical", "constructive", "perfunctory"] }
           }
+        },
+        "keyword_hits": {
+          "type": "array",
+          "description": "OPTIONAL — the deterministic Sattva keyword scan of the concall text, one entry per configured keyword. Absent on reports generated before the Keyword & Catalyst engine (renderer/feed treat it as absent).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["keyword", "present", "count", "sample"],
+            "properties": {
+              "keyword": { "type": "string", "description": "The scanned keyword / phrase." },
+              "present": { "type": "boolean", "description": "Whether the keyword occurs at least once." },
+              "count": { "type": "integer", "description": "Number of word-boundary, case-insensitive occurrences." },
+              "sample": { "type": ["string", "null"], "description": "A representative sentence for the first hit (≤ ~200 chars), or null." }
+            }
+          }
+        },
+        "catalysts": {
+          "type": "array",
+          "description": "OPTIONAL — best-effort forward catalysts extracted from the concall (transcript / PPT). Absent on reports generated before the Keyword & Catalyst engine; annual-report catalysts are a future add.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["catalyst", "keywords_matched", "stage", "confidence", "timing", "evidence", "quote", "source"],
+            "properties": {
+              "catalyst": { "type": "string", "description": "The specific forward driver management discussed." },
+              "keywords_matched": { "type": "array", "items": { "type": "string" }, "description": "Which Sattva keywords this catalyst relates to (a subset of the configured set)." },
+              "stage": { "type": "string", "enum": ["Announced", "In progress", "Commissioned", "Ramping", "Delivered"], "description": "Where the catalyst sits in its lifecycle." },
+              "confidence": { "type": "string", "enum": ["High", "Medium", "Low"], "description": "How firmly management committed to it." },
+              "timing": { "type": ["string", "null"], "description": "Horizon, e.g. 'H2FY26' / 'FY27' / 'Next 2-3 years', or null when none was given." },
+              "evidence": { "type": "string", "description": "Paraphrased evidence from the call." },
+              "quote": { "type": ["string", "null"], "description": "Verbatim sentence backing it (Ctrl+F-able, verified against the source), or null." },
+              "source": { "$ref": "#/definitions/source" }
+            }
+          }
         }
       }
     },

@@ -29,6 +29,7 @@ const BEST_EFFORT_ARRAYS = [
   "about.products", "about.segments", "about.revenue_mix", "about.margin_by_segment",
   "concall.guidance", "concall.themes", "concall.expansion_flags", "concall.thesis_triggers",
   "concall.classification", "concall.risks", "concall.management_tone", "concall.analyst_tone.hot_themes",
+  "concall.keyword_hits", "concall.catalysts",
   "thesis", "anti_thesis", "next_steps.monitorables", "next_steps.rerating_triggers",
 ];
 // Best-effort SCALARS/enums: replace with a safe default when invalid.
@@ -41,7 +42,7 @@ const NM = () => ({ fy27e: null, fy28e: null }); // a multiple that can't be com
 // Coarse fallback: if a best-effort SECTION is still structurally invalid, drop to a schema-valid empty.
 const SECTION_SKELETONS = {
   about: () => ({ sector: "Unspecified", sub_sector: "Unspecified", products: [], segments: [], segment_reported: false, revenue_mix: [], margin_by_segment: [] }),
-  concall: () => ({ guidance: [], themes: [], tone_shift_vs_last_quarter: "unknown", expansion_flags: [], thesis_triggers: [], classification: [], risks: [], management_tone: [], analyst_tone: { hot_themes: [], qa_tenor: "perfunctory" } }),
+  concall: () => ({ guidance: [], themes: [], tone_shift_vs_last_quarter: "unknown", expansion_flags: [], thesis_triggers: [], classification: [], risks: [], management_tone: [], analyst_tone: { hot_themes: [], qa_tenor: "perfunctory" }, keyword_hits: [], catalysts: [] }),
   valuation: () => ({ pe: NM(), ev_ebitda: NM(), price_sales: NM(), sanity_check: "" }),
   thesis: () => [],
   anti_thesis: () => [],
