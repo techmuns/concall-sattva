@@ -274,6 +274,25 @@
               "source": { "$ref": "#/definitions/source" }
             }
           }
+        },
+        "qa": {
+          "type": "array",
+          "description": "OPTIONAL — best-effort analyst Q&A 'who said what': the substantive question→answer exchanges from the transcript with speaker attribution. Absent on reports generated before the Q&A engine; [] on a PPT-only run or when no Q&A was surfaced (renderer/feed treat absent and [] the same).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["analyst", "firm", "question", "topic", "responder", "response", "tone", "quote"],
+            "properties": {
+              "analyst": { "type": ["string", "null"], "description": "The questioner's name, or null if not stated." },
+              "firm": { "type": ["string", "null"], "description": "The questioner's brokerage / institution, or null if not stated." },
+              "question": { "type": "string", "description": "A concise paraphrase of the analyst's question." },
+              "topic": { "type": ["string", "null"], "description": "A short topic tag for the exchange, or null." },
+              "responder": { "type": ["string", "null"], "description": "The management member / role who answered, or null if unclear." },
+              "response": { "type": "string", "description": "A concise paraphrase of management's answer." },
+              "tone": { "type": ["string", "null"], "enum": ["Confident", "Neutral", "Defensive", "Evasive", null], "description": "How the responder came across on this exchange, or null when it could not be told." },
+              "quote": { "type": ["string", "null"], "description": "Verbatim sentence from the exchange (Ctrl+F-able, verified against the transcript), or null." }
+            }
+          }
         }
       }
     },

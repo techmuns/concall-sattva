@@ -123,6 +123,7 @@ export function buildConcallSummary(rep, { partial = false } = {}) {
     guidance_headline: guidanceHeadlineOf(concall),
     top_catalyst: topCatalystOf(concall),
     keywords_present: arr(concall.keyword_hits).filter((k) => k && k.present).length, // Sattva keyword scan hit count
+    qa_count: arr(concall.qa).length, // analyst Q&A "who said what" exchanges (0 on PPT-only / older reports)
     top_risk: arr(concall.risks)[0]?.risk ?? null,
     // Earnings-derived headline numbers (additive, v1-compatible; null on reports without `earnings`).
     reported: { revenue: earnings.reported?.revenue ?? null, pat: earnings.reported?.pat ?? null },

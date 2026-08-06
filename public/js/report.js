@@ -366,6 +366,43 @@ function keywordsCatalystsSection(report) {
   return sectionCard("Keywords & Catalysts", `${kwBlock}${catBlock}`);
 }
 
+// ── Q&A — Who Said What (analyst-Q&A speaker attribution) ──────────────────────
+const QA_TONE_STYLES = {
+  Confident: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Neutral: "bg-slate-100 text-slate-600 ring-slate-200",
+  Defensive: "bg-amber-50 text-amber-700 ring-amber-200",
+  Evasive: "bg-rose-50 text-rose-700 ring-rose-200",
+};
+
+/**
+ * Q&A — Who Said What: the analyst question → management answer exchanges extracted from the
+ * transcript, with speaker attribution (analyst + firm, the management responder), a tone chip, and
+ * the verbatim-quote link when present. DEFENSIVE: older reports / PPT-only runs have no `qa`, so this
+ * renders NOTHING and reportSections() drops the nav entry.
+ */
+function qaSection(report) {
+  const c = report && report.concall;
+  const qa = Array.isArray(c?.qa) ? c.qa : [];
+  if (!qa.length) return ""; // no Q&A on record → render nothing
+
+  const rows = qa.map((x) => {
+    const firm = x.firm ? `<div class="text-xs text-slate-400">${escapeHtml(x.firm)}</div>` : "";
+    const topic = x.topic ? `<div class="mt-1"><span class="rounded bg-slate-100 text-slate-500 px-1.5 py-0.5 text-[10px] font-mono">${escapeHtml(x.topic)}</span></div>` : "";
+    const toneChip = x.tone ? ringChip(x.tone, QA_TONE_STYLES[x.tone] || QA_TONE_STYLES.Neutral) : `<span class="text-xs text-slate-400">—</span>`;
+    const link = x.quote ? ` <span class="ml-1">${sourceRef({ source: "Transcript", quote: x.quote }, report.meta)}</span>` : "";
+    return [
+      `<div><span class="font-medium text-slate-800">${escapeHtml(dash(x.analyst))}</span>${firm}</div>`,
+      `<div class="text-slate-700">${escapeHtml(dash(x.question))}</div>${topic}`,
+      `<div><span class="font-medium text-slate-800">${escapeHtml(dash(x.responder))}</span><div class="mt-1">${toneChip}</div></div>`,
+      `<div class="text-slate-600">${escapeHtml(dash(x.response))}${link}</div>`,
+    ];
+  });
+  const body = `
+    ${table(["Analyst", "Question", "Management", "Answer"], rows)}
+    <p class="mt-3 text-xs text-slate-400">Substantive analyst exchanges from the call, paraphrased with speaker attribution and a tone read. Quotes are verbatim and Ctrl+F-able against the transcript.</p>`;
+  return sectionCard("Q&A — Who Said What", body);
+}
+
 // ── Call vs Last Call (deterministic call-over-call diff) ─────────────────────
 const VERDICT_DIR_STYLES = {
   upgrade: "bg-emerald-50 text-emerald-700 ring-emerald-200",
@@ -1149,18 +1186,27 @@ function hasCallOverCall(report) {
   return !!(report && report.call_over_call && report.call_over_call.has_prior);
 }
 
+/** True when the report carries extracted analyst Q&A (older reports / PPT-only runs have none). */
+function hasQa(report) {
+  const c = report && report.concall;
+  return !!(Array.isArray(c?.qa) && c.qa.length);
+}
+
 /**
  * The scroll-spy nav for THIS report. Sections that post-date the original template — Earnings (needs
- * an `earnings` block), Keywords (needs keyword_hits/catalysts), and Call vs Last (needs a prior on
- * record) — are inserted only when the report actually carries them, so older cached / first-run
- * reports get no dead nav link / missing scroll-spy target. app.js consumes this, not REPORT_SECTIONS.
+ * an `earnings` block), Keywords (needs keyword_hits/catalysts), Q&A (needs extracted qa), and Call vs
+ * Last (needs a prior on record) — are inserted only when the report actually carries them, so older
+ * cached / first-run reports get no dead nav link / missing scroll-spy target. app.js consumes this.
  */
 export function reportSections(report) {
   const out = REPORT_SECTIONS.slice();
   const insertAfter = (id, entry) => { const i = out.findIndex((s) => s.id === id); if (i >= 0) out.splice(i + 1, 0, entry); };
   if (report && report.earnings) insertAfter("sec-about", { id: "sec-earnings", label: "Earnings" });
   if (hasKeywordsOrCatalysts(report)) insertAfter("sec-concall", { id: "sec-keywords", label: "Keywords" });
-  if (hasCallOverCall(report)) insertAfter(hasKeywordsOrCatalysts(report) ? "sec-keywords" : "sec-concall", { id: "sec-callovercall", label: "Call vs Last" });
+  // Chain the concall-cluster inserts so the order is: Concall → Keywords → Q&A → Call vs Last.
+  const afterConcall = hasKeywordsOrCatalysts(report) ? "sec-keywords" : "sec-concall";
+  if (hasQa(report)) insertAfter(afterConcall, { id: "sec-qa", label: "Q&A" });
+  if (hasCallOverCall(report)) insertAfter(hasQa(report) ? "sec-qa" : afterConcall, { id: "sec-callovercall", label: "Call vs Last" });
   return out;
 }
 
@@ -1185,6 +1231,8 @@ export function renderReport(report) {
     ].join("\n")),
     // Keywords & Catalysts only when the report carries them (older reports → render nothing, no anchor).
     hasKeywordsOrCatalysts(r) ? anchor("sec-keywords", keywordsCatalystsSection(r)) : "",
+    // Q&A — Who Said What only when the report carries extracted exchanges (else render nothing, no anchor).
+    hasQa(r) ? anchor("sec-qa", qaSection(r)) : "",
     // Call vs Last Call only when a prior is on record (first analysis → render nothing, no anchor).
     hasCallOverCall(r) ? anchor("sec-callovercall", callVsLastCallSection(r)) : "",
     anchor("sec-thesis", thesisAntiThesisSection(r)),

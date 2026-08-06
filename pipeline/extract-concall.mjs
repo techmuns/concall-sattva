@@ -19,6 +19,7 @@ import { EXTRACTION_JSON_SCHEMA } from "./lib/extract-schema.mjs";
 import { buildMessages, assembleReport, validateBC, verifyQuotes } from "./lib/extract-assemble.mjs";
 import { scanKeywords } from "./lib/keywords.mjs";
 import { CATALYSTS_JSON_SCHEMA, buildCatalystMessages, assembleCatalysts } from "./lib/catalysts.mjs";
+import { QA_JSON_SCHEMA, buildQaMessages, assembleQa } from "./lib/qa.mjs";
 import { log } from "./lib/util.mjs";
 
 const OUT_ROOT = fileURLToPath(new URL("./out/", import.meta.url));
@@ -117,6 +118,25 @@ async function main() {
     log.info("catalysts: no usable concall text — leaving []");
   }
 
+  // ── Analyst Q&A "who said what" (additive, ISOLATED from the extract call above) ──
+  // A best-effort speaker-attribution extraction grounded ONLY in the TRANSCRIPT (there is no analyst
+  // Q&A in a PPT → skipped on a PPT-only run, qa stays []). ALWAYS attached (mirrors catalysts) so it is
+  // never "missing" at finalize, and attached BEFORE verifyQuotes so Q&A quotes get the Ctrl+F guarantee.
+  report.concall.qa = [];
+  if (!pptOnly && transcript.trim().length > 200) {
+    try {
+      log.step("Extracting analyst Q&A (best-effort, isolated)…");
+      const { data: qa } = await callLLMStructured({ apiKey, model: LLM_MODEL, messages: buildQaMessages(bundle, transcript), schema: QA_JSON_SCHEMA, schemaName: "concall_qa" });
+      report.concall.qa = assembleQa(qa);
+      log.ok(`Q&A: ${report.concall.qa.length} exchanges extracted`);
+    } catch (e) {
+      log.warn(`Q&A extraction failed (non-fatal, isolated): ${e.message}`);
+      report.concall.qa = [];
+    }
+  } else {
+    log.info(`Q&A: ${pptOnly ? "PPT-only run (no transcript)" : "no usable transcript"} — leaving []`);
+  }
+
   const vq = verifyQuotes(report, sourceText);
   log.info(`verbatim quotes: ${vq.kept} verified · ${vq.dropped} dropped (not found in source → null)`);
 
@@ -141,7 +161,7 @@ async function main() {
   console.log(`  C.7 mgmt tone    ${report.concall.management_tone.length}`);
   console.log(`  C.8 analyst      hot=${report.concall.analyst_tone.hot_themes.length} tenor=${report.concall.analyst_tone.qa_tenor}`);
   console.log(`  C.6 risks        ${report.concall.risks.length} (left empty — Step 8)`);
-  console.log(`  keywords         ${report.concall.keyword_hits.filter((k) => k.present).length}/${report.concall.keyword_hits.length} present · catalysts ${report.concall.catalysts.length}`);
+  console.log(`  keywords         ${report.concall.keyword_hits.filter((k) => k.present).length}/${report.concall.keyword_hits.length} present · catalysts ${report.concall.catalysts.length} · Q&A ${report.concall.qa.length}`);
   console.log(`  every C source   = "${pptOnly ? "PPT" : "Transcript"}"`);
   console.log(`\n  B+C schema validation: ${v.ok ? "PASS ✓" : "FAIL ✗"}`);
   v.errors.forEach((e) => console.log(`    ✗ ${e}`));

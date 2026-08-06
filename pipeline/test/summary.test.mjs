@@ -32,6 +32,7 @@ ok(s.result === "In-line", "sample: result normalised from the 'In-line quarter'
 ok(s.guidance_headline && s.guidance_headline.metric === "EBITDA margin" && s.guidance_headline.value === "~25%" && s.guidance_headline.type === "hard" && s.guidance_headline.horizon === "FY27", "sample: guidance_headline prefers the first HARD item with a value");
 ok(s.top_catalyst && s.top_catalyst.catalyst === "Dahej cGMP-4 block commissioned; commercial supply from H2FY27" && s.top_catalyst.stage === "Commissioned" && s.top_catalyst.confidence === "High" && s.top_catalyst.timing === "H2FY27", "sample: top_catalyst prefers concall.catalysts (best confidence, earliest timing)");
 ok(s.keywords_present === 3, "sample: keywords_present counts the present keyword_hits (3)");
+ok(s.qa_count === 3, "sample: qa_count counts the analyst Q&A exchanges (3)");
 ok(s.top_risk === "cGMP-4 ramp slips or runs below target utilisation", "sample: top_risk is risks[0].risk");
 ok(s.partial === false, "sample: partial defaults false when opts omitted");
 ok(s.report_path === "#/report/navin-fluorine-international", "sample: report_path = #/report/<slug>");
@@ -40,7 +41,7 @@ ok(s.yoy.revenue_pct === 22 && s.yoy.pat_pct === 21.8, "sample: yoy {revenue_pct
 ok(s.surprise.pat_pct === 1.1, "sample: surprise.pat_pct from earnings.consensus.pat_surprise_pct");
 ok(s.post_result_return_pct === 3.4, "sample: post_result_return_pct from earnings.post_result_return_pct");
 ok(s.verdict_change === null && s.guidance_raised === 0 && s.guidance_cut === 0 && s.guidance_delivered === 0 && s.guidance_missed === 0, "sample: no call_over_call → verdict_change null + guidance counts 0");
-ok(Object.prototype.hasOwnProperty.call(s, "verdict_change") && Object.keys(s).length === 28, "sample: v1 shape has exactly the 28 fields (call-over-call signals additive)");
+ok(Object.prototype.hasOwnProperty.call(s, "qa_count") && Object.keys(s).length === 29, "sample: v1 shape has exactly the 29 fields (qa_count additive)");
 
 // call-over-call signals populate from the call_over_call block
 {
@@ -102,6 +103,7 @@ ok(p.top_risk === null, "ppt: empty risks → top_risk null");
 ok(p.reported.revenue === null && p.reported.pat === null && p.yoy.revenue_pct === null && p.yoy.pat_pct === null, "ppt: no earnings block → reported/yoy null-filled");
 ok(p.surprise.pat_pct === null && p.post_result_return_pct === null, "ppt: no earnings → surprise.pat_pct + post_result_return_pct null");
 ok(p.keywords_present === 0, "ppt: no keyword_hits → keywords_present 0");
+ok(p.qa_count === 0, "ppt: no qa block → qa_count 0");
 ok(p.partial === true && p.report_path === "#/report/acme-ltd", "ppt: partial threaded, report_path built");
 
 // short conviction_note passes through unchanged (only long ones are capped)
@@ -117,6 +119,7 @@ ok(e.slug === null && e.company === null && e.sector === null && e.verdict === n
 ok(Array.isArray(e.tags) && e.tags.length === 0, "empty {}: tags degrades to [] (not null)");
 ok(e.result === null && e.guidance_headline === null && e.top_catalyst === null && e.top_risk === null, "empty {}: derived fields all null");
 ok(e.keywords_present === 0, "empty {}: keywords_present 0");
+ok(e.qa_count === 0, "empty {}: qa_count 0");
 ok(e.verdict_change === null && e.guidance_raised === 0 && e.guidance_cut === 0 && e.guidance_delivered === 0 && e.guidance_missed === 0, "empty {}: call-over-call signals null/0");
 ok(e.reported.revenue === null && e.reported.pat === null && e.yoy.revenue_pct === null && e.yoy.pat_pct === null, "empty {}: reported/yoy objects present with null leaves");
 ok(e.surprise.pat_pct === null && e.post_result_return_pct === null, "empty {}: surprise.pat_pct + post_result_return_pct null");

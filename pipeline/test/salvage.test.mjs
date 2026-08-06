@@ -143,13 +143,24 @@ const valid = (r) => validate(schema, r, schema).length === 0;
   ok(s.degraded.some((d) => d.startsWith("concall.keyword_hits")) && s.degraded.some((d) => d.startsWith("concall.catalysts")), "keyword_hits + catalysts degradation recorded");
 }
 
-// a broken concall section → coarse skeleton that INCLUDES keyword_hits + catalysts (both [])
+// concall.qa is a BEST-EFFORT array: malformed exchanges dropped (partial), never fatal
+{
+  const r = clone();
+  r.concall.qa.push({ analyst: "X", firm: null, question: "Q?", topic: null, responder: null, response: "A.", tone: "Furious", quote: null }); // bad tone enum
+  r.concall.qa.push({ question: "half" }); // missing required fields
+  const s = salvageReport(r, schema);
+  ok(s.ok && valid(s.report), "malformed qa exchanges → dropped, report still valid + ok");
+  ok(s.report.concall.qa.length === 3, "the malformed qa items were dropped, the 3 good ones kept");
+  ok(s.degraded.some((d) => d.startsWith("concall.qa")), "concall.qa degradation recorded");
+}
+
+// a broken concall section → coarse skeleton that INCLUDES keyword_hits + catalysts + qa (all [])
 {
   const r = clone();
   r.concall = "totally broken";
   const s = salvageReport(r, schema);
   ok(s.ok && valid(s.report), "broken concall → skeleton, valid + ok");
-  ok(Array.isArray(s.report.concall.keyword_hits) && Array.isArray(s.report.concall.catalysts), "concall skeleton includes keyword_hits + catalysts as []");
+  ok(Array.isArray(s.report.concall.keyword_hits) && Array.isArray(s.report.concall.catalysts) && Array.isArray(s.report.concall.qa), "concall skeleton includes keyword_hits + catalysts + qa as []");
 }
 
 // call_over_call is OPTIONAL + BEST-EFFORT: a malformed block → { has_prior:false } skeleton, partial, never fatal

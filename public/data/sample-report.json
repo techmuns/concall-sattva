@@ -149,6 +149,38 @@
         "quote": "Two molecules moved to commercial supply this quarter and a third is in validation.",
         "source": "Transcript"
       }
+    ],
+    "qa": [
+      {
+        "analyst": "Rohit Nagraj",
+        "firm": "Centrum Broking",
+        "question": "When does the Dahej cGMP-4 block start contributing to revenue, and what does the ramp look like?",
+        "topic": "cGMP-4 ramp",
+        "responder": "MD & CEO",
+        "response": "The block is mechanically complete; commercial supply begins in H2FY27 and ramps through FY28 as validation batches clear.",
+        "tone": "Confident",
+        "quote": "The cGMP-4 block is mechanically complete and we have confirmed commercial supply from the second half of FY27."
+      },
+      {
+        "analyst": "Nitin Agarwal",
+        "firm": "DAM Capital",
+        "question": "How should we think about the R32 refrigerant pricing floor given the FY26 headwind?",
+        "topic": "R32 pricing",
+        "responder": "CFO",
+        "response": "Refrigerant pricing stays a FY26 headwind, but management expects to lap it by H2FY27 and sees the current level as close to a floor.",
+        "tone": "Defensive",
+        "quote": "A FY26 headwind we expect to lap by the second half of FY27."
+      },
+      {
+        "analyst": "Sumant Kumar",
+        "firm": "Motilal Oswal",
+        "question": "What bridges EBITDA margin from the current level to the ~25% FY27 target?",
+        "topic": "FY27 margins",
+        "responder": "MD & CEO",
+        "response": "Richer CDMO mix and operating leverage on the newly commissioned blocks lift blended EBITDA margin toward 25% in FY27.",
+        "tone": "Neutral",
+        "quote": "We expect blended EBITDA margins to move towards 25 percent in FY27 as the high-value CDMO mix rises."
+      }
     ]
   },
 
