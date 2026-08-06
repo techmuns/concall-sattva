@@ -133,6 +133,17 @@ export function reportContent(report) {
     risks: arr(concall.risks).map((x) => ({ risk: S(x && x.risk), type: S(x && x.type), source: S(x && x.source), quote: S(x && x.quote), url: urlOf(x && x.source, x) })),
     mgmtTone: arr(concall.management_tone).map((t) => ({ theme: S(t && t.theme), tone: S(t && t.tone), anchor: S(t && t.anchor) })),
     analystTone: { hot: arr(concall.analyst_tone && concall.analyst_tone.hot_themes).map(S), tenor: S(concall.analyst_tone && concall.analyst_tone.qa_tenor) },
+    // Keyword scan + best-effort catalysts (post-template; absent on older reports). `count` stays a raw number.
+    keywordHits: arr(concall.keyword_hits).map((k) => ({ keyword: S(k && k.keyword), present: !!(k && k.present), count: k && k.count, sample: S(k && k.sample) })),
+    catalysts: arr(concall.catalysts).map((x) => ({
+      catalyst: S(x && x.catalyst), keywordsMatched: arr(x && x.keywords_matched).map(S), stage: S(x && x.stage),
+      confidence: S(x && x.confidence), timing: S(x && x.timing), evidence: S(x && x.evidence), quote: S(x && x.quote), source: S(x && x.source),
+    })),
+    // Analyst Q&A "who said what" (post-template; [] on PPT-only / older reports).
+    qa: arr(concall.qa).map((x) => ({
+      analyst: S(x && x.analyst), firm: S(x && x.firm), question: S(x && x.question), topic: S(x && x.topic),
+      responder: S(x && x.responder), response: S(x && x.response), tone: S(x && x.tone), quote: S(x && x.quote),
+    })),
     thesis: arr(r.thesis).map((t) => ({ point: S(t && t.point), falsifier: S(t && t.falsifier), source: S(t && t.source), quote: S(t && t.quote), url: urlOf(t && t.source, t) })),
     antiThesis: arr(r.anti_thesis).map((t) => ({ point: S(t && t.point), falsifier: S(t && t.falsifier), source: S(t && t.source), quote: S(t && t.quote), url: urlOf(t && t.source, t) })),
     model: {
@@ -151,6 +162,37 @@ export function reportContent(report) {
       conviction: S(ns.conviction), note: S(ns.conviction_note),
       monitorables: arr(ns.monitorables).map(S), triggers: arr(ns.rerating_triggers).map(S),
     },
+    // Earnings Hub (post-template; absent on older reports). Numbers stay RAW so Excel number-formats them.
+    earnings: (() => {
+      const e = r.earnings || {};
+      const rep = e.reported || {}, yoy = e.yoy || {}, bm = e.beat_miss || {}, cons = e.consensus || {};
+      return {
+        present: !!(r.earnings && typeof r.earnings === "object"),
+        resultDate: e.result_date ? S(e.result_date) : "—",
+        quarter: S(e.quarter),
+        reported: { revenue: rep.revenue, ebitda: rep.ebitda, ebitdaMarginPct: rep.ebitda_margin_pct, pat: rep.pat, netMarginPct: rep.net_margin_pct },
+        yoy: { revenuePct: yoy.revenue_pct, ebitdaPct: yoy.ebitda_pct, patPct: yoy.pat_pct, priorQuarter: S(yoy.prior_quarter) },
+        beatMiss: { overall: S(bm.overall), basis: S(bm.basis) },
+        consensus: { revenueEst: cons.revenue_est, patEst: cons.pat_est, revenueSurprisePct: cons.revenue_surprise_pct, patSurprisePct: cons.pat_surprise_pct, source: S(cons.source) },
+        postResultReturnPct: e.post_result_return_pct,
+      };
+    })(),
+    // Deterministic call-over-call diff (post-template; has_prior:false / absent on the first analysis).
+    // guidedValue / actualValue stay RAW numbers for Excel.
+    callOverCall: (() => {
+      const co = r.call_over_call || {};
+      const vc = co.verdict_change && typeof co.verdict_change === "object" ? co.verdict_change : null;
+      return {
+        hasPrior: !!co.has_prior,
+        priorQuarter: S(co.prior_quarter), currentQuarter: S(co.current_quarter),
+        verdictChange: vc ? { from: S(vc.from), to: S(vc.to), direction: S(vc.direction) } : null,
+        guidanceChanges: arr(co.guidance_changes).map((g) => ({ metric: S(g && g.metric), priorValue: S(g && g.prior_value), currentValue: S(g && g.current_value), change: S(g && g.change) })),
+        guidanceDelivery: arr(co.guidance_delivery).map((g) => ({ metric: S(g && g.metric), horizon: S(g && g.horizon), guidedValue: g && g.guided_value, actualValue: g && g.actual_value, status: S(g && g.status) })),
+        themesAdded: arr(co.themes_added).map(S), themesDropped: arr(co.themes_dropped).map(S),
+        stanceFlips: arr(co.stance_flips).map((s) => ({ theme: S(s && s.theme), from: S(s && s.from), to: S(s && s.to) })),
+        note: S(co.note),
+      };
+    })(),
   };
 }
 
@@ -183,6 +225,23 @@ export function buildPdfModel(report) {
     tables: aboutTables,
   });
 
+  // B.1 · Earnings — latest reported quarter (post-template; only when the report carries `earnings`).
+  if (c.earnings.present) {
+    const e = c.earnings;
+    const eRows = [
+      ["Revenue", crNum(e.reported.revenue), pctStr(e.yoy.revenuePct)],
+      ["EBITDA", crNum(e.reported.ebitda), pctStr(e.yoy.ebitdaPct)],
+      ["EBITDA margin", pctStr(e.reported.ebitdaMarginPct), "—"],
+      ["PAT", crNum(e.reported.pat), pctStr(e.yoy.patPct)],
+      ["Net margin", pctStr(e.reported.netMarginPct), "—"],
+    ];
+    const eFoot = [];
+    if (e.beatMiss.overall) eFoot.push(P(`Result: ${e.beatMiss.overall}${e.beatMiss.basis ? ` (vs ${e.beatMiss.basis})` : ""}${e.quarter ? ` · ${e.quarter}` : ""}${e.resultDate !== "—" ? ` · reported ${e.resultDate}` : ""}`));
+    if (isNum(e.consensus.revenueSurprisePct) || isNum(e.consensus.patSurprisePct)) eFoot.push(P(`Consensus surprise: revenue ${pctStr(e.consensus.revenueSurprisePct)}, PAT ${pctStr(e.consensus.patSurprisePct)}${e.consensus.source ? ` (${e.consensus.source})` : ""}`));
+    if (isNum(e.postResultReturnPct)) eFoot.push(P(`Post-result share-price return: ${pctStr(e.postResultReturnPct)}`));
+    sections.push({ kind: "table", id: "B.1", title: "Earnings — Latest Quarter", headers: ["Metric", "Reported (Rs Cr / %)", "YoY"], colTypes: ["text", "num", "num"], widths: [150, 130, 74], rows: eRows, footNotes: eFoot });
+  }
+
   // C · Concall
   if (c.guidance.length)
     sections.push({ kind: "table", id: "C.1", title: "Guidance", headers: ["Metric", "Horizon", "Statement", "Type", "Source"], colTypes: ["text", "text", "wrap", "tag", "source"], widths: [96, 66, 0, 46, 54], rows: c.guidance.map((g) => [P(g.metric) + (g.value ? `\n(${P(g.value)})` : ""), P(g.horizon), P(g.statement), P(g.type), g.source]) });
@@ -201,6 +260,31 @@ export function buildPdfModel(report) {
     sections.push({ kind: "table", id: "C.7", title: "Management Tone", headers: ["Theme", "Tone", "Anchor"], colTypes: ["text", "tone", "wrap"], widths: [130, 66, 0], rows: c.mgmtTone.map((t) => [P(t.theme), t.tone, P(t.anchor)]) });
   if (c.analystTone.hot.length || c.analystTone.tenor)
     sections.push({ kind: "paragraph", id: "C.8", title: "Analyst Tone", text: P(`Q&A tenor: ${dash(c.analystTone.tenor)}. Hot themes: ${c.analystTone.hot.join(", ") || "—"}.`) });
+
+  // C.9 · Keyword scan (post-template; only when the report carries keyword_hits).
+  if (c.keywordHits.length)
+    sections.push({ kind: "table", id: "C.9", title: "Keyword Scan", headers: ["Keyword", "Present", "Count"], colTypes: ["text", "text", "num"], widths: [190, 74, 60], rows: c.keywordHits.map((k) => [P(k.keyword), k.present ? "Yes" : "No", isNum(k.count) ? String(k.count) : "0"]) });
+  // C.10 · Catalysts (post-template; only when the report carries catalysts). Categorical cells as plain text.
+  if (c.catalysts.length)
+    sections.push({ kind: "table", id: "C.10", title: "Catalysts", headers: ["Catalyst", "Stage", "Confidence", "Timing"], colTypes: ["wrap", "text", "text", "text"], widths: [0, 82, 74, 74], rows: c.catalysts.map((x) => [P(x.catalyst), P(dash(x.stage)), P(dash(x.confidence)), P(dash(x.timing))]) });
+  // C.11 · Q&A "who said what" (post-template; only when the report carries qa).
+  if (c.qa.length)
+    sections.push({ kind: "table", id: "C.11", title: "Q&A — Who Said What", headers: ["Analyst", "Question", "Responder", "Response", "Tone"], colTypes: ["text", "wrap", "text", "wrap", "text"], widths: [92, 0, 82, 0, 60], rows: c.qa.map((x) => [P(dash(x.analyst) + (x.firm ? `\n(${x.firm})` : "")), P(dash(x.question) + (x.topic ? `\n[${x.topic}]` : "")), P(dash(x.responder)), P(dash(x.response)), P(dash(x.tone))]) });
+  // C.12 · Call-over-call — ONLY when a prior quarter is on record (call_over_call.hasPrior).
+  if (c.callOverCall.hasPrior) {
+    const co = c.callOverCall;
+    const lead = [];
+    if (co.verdictChange) lead.push(`Verdict: ${dash(co.verdictChange.from)} -> ${dash(co.verdictChange.to)} (${dash(co.verdictChange.direction)}).`);
+    if (co.priorQuarter) lead.push(`vs ${co.priorQuarter}.`);
+    if (co.themesAdded.length) lead.push(`New themes: ${co.themesAdded.join(", ")}.`);
+    if (co.themesDropped.length) lead.push(`Dropped themes: ${co.themesDropped.join(", ")}.`);
+    if (co.note) lead.push(co.note);
+    sections.push({ kind: "paragraph", id: "C.12", title: "Call vs Last Call", text: P(lead.join(" ") || "—") });
+    if (co.guidanceChanges.length)
+      sections.push({ kind: "table", id: "C.12a", title: "Guidance Changes vs Last Call", headers: ["Metric", "Prior -> Current", "Change"], colTypes: ["text", "text", "text"], widths: [150, 0, 84], rows: co.guidanceChanges.map((g) => [P(g.metric), P(`${dash(g.priorValue)} -> ${dash(g.currentValue)}`), P(dash(g.change))]) });
+    if (co.guidanceDelivery.length)
+      sections.push({ kind: "table", id: "C.12b", title: "Guidance Delivered vs Promised", headers: ["Metric", "Guided vs Actual", "Status"], colTypes: ["text", "text", "text"], widths: [150, 0, 84], rows: co.guidanceDelivery.map((g) => [P(g.metric), P(`${isNum(g.guidedValue) ? g.guidedValue : "—"} vs ${isNum(g.actualValue) ? g.actualValue : "—"}`), P(dash(g.status))]) });
+  }
 
   // D · Thesis vs Anti-thesis — two labelled, colour-headed tables (stacked, packed)
   sections.push({
@@ -289,6 +373,37 @@ export function buildWorkbookModel(report) {
       ["Concall date", c.concallDate, "text"], ["Transcript", c.transcriptAvailable ? "Available" : "PPT-only", "text"],
     ],
   });
+  // Latest Result — the Earnings Hub snapshot (raw numbers + numFmt; only when the report carries `earnings`).
+  if (c.earnings.present) {
+    const e = c.earnings;
+    summary.blocks.push({ type: "section", title: "Latest Result" });
+    summary.blocks.push(tbl(
+      ["Metric", "Reported (Rs Cr)", "YoY %"],
+      [{}, { numFmt: "cr", align: "right" }, { numFmt: "pct", align: "right" }],
+      [
+        ["Revenue", e.reported.revenue, e.yoy.revenuePct],
+        ["EBITDA", e.reported.ebitda, e.yoy.ebitdaPct],
+        ["PAT", e.reported.pat, e.yoy.patPct],
+      ],
+    ));
+    summary.blocks.push(tbl(
+      ["Ratio / surprise", "Value %"],
+      [{}, { numFmt: "pct", align: "right" }],
+      [
+        ["EBITDA margin", e.reported.ebitdaMarginPct],
+        ["Net margin", e.reported.netMarginPct],
+        ["Revenue surprise vs consensus", e.consensus.revenueSurprisePct],
+        ["PAT surprise vs consensus", e.consensus.patSurprisePct],
+        ["Post-result share-price return", e.postResultReturnPct],
+      ],
+    ));
+    summary.blocks.push({ type: "kv", pairs: [
+      ["Beat / miss", e.beatMiss.overall ? e.beatMiss.overall + (e.beatMiss.basis ? ` (vs ${e.beatMiss.basis})` : "") : "—", "text"],
+      ["Result date", e.resultDate, "text"],
+      ["Consensus source", e.consensus.source || "—", "text"],
+    ] });
+  }
+
   summary.blocks.push({ type: "section", title: "Key Takeaways" });
   summary.blocks.push({ type: "bullets", items: c.takeaways });
   summary.blocks.push({ type: "section", title: "Verdict" });
@@ -321,6 +436,54 @@ export function buildWorkbookModel(report) {
     ["Trigger", "Flag", "Evidence"], [{}, { color: "flag" }, { wide: true }],
     c.triggers.map((t) => [t.trigger, t.flag, t.evidence]),
   ));
+  // Keywords (post-template; only when the report carries keyword_hits). `count` stays a raw number.
+  if (c.keywordHits.length) {
+    concall.blocks.push({ type: "section", title: "Keywords" });
+    concall.blocks.push(tbl(
+      ["Keyword", "Present", "Count", "Sample"], [{}, {}, { align: "right" }, { wide: true }],
+      c.keywordHits.map((k) => [k.keyword, k.present ? "Yes" : "No", k.count, k.sample]),
+    ));
+  }
+  // Catalysts (post-template; source column colour-coded).
+  if (c.catalysts.length) {
+    concall.blocks.push({ type: "section", title: "Catalysts" });
+    concall.blocks.push(tbl(
+      ["Catalyst", "Stage", "Confidence", "Timing", "Evidence", "Source"],
+      [{ wide: true }, {}, {}, {}, { wide: true }, { color: "source" }],
+      c.catalysts.map((x) => [x.catalyst, x.stage, x.confidence, x.timing, x.evidence, x.source]),
+    ));
+  }
+  // Q&A "who said what" (post-template).
+  if (c.qa.length) {
+    concall.blocks.push({ type: "section", title: "Q&A" });
+    concall.blocks.push(tbl(
+      ["Analyst", "Firm", "Question", "Topic", "Responder", "Response", "Tone"],
+      [{}, {}, { wide: true }, {}, {}, { wide: true }, {}],
+      c.qa.map((x) => [x.analyst, x.firm, x.question, x.topic, x.responder, x.response, x.tone]),
+    ));
+  }
+  // Call vs Last Call — ONLY when a prior quarter is on record (call_over_call.hasPrior). Raw guided/actual numbers.
+  if (c.callOverCall.hasPrior) {
+    const co = c.callOverCall;
+    concall.blocks.push({ type: "section", title: "Call vs Last Call" });
+    concall.blocks.push({ type: "kv", pairs: [
+      ["Prior quarter", co.priorQuarter || "—", "text"],
+      ["Verdict change", co.verdictChange ? `${dash(co.verdictChange.from)} -> ${dash(co.verdictChange.to)} (${dash(co.verdictChange.direction)})` : "—", "text"],
+      ["New themes", co.themesAdded.join(", ") || "—", "text"],
+      ["Dropped themes", co.themesDropped.join(", ") || "—", "text"],
+      ["Note", co.note || "—", "text"],
+    ] });
+    if (co.guidanceChanges.length)
+      concall.blocks.push(tbl(
+        ["Guidance metric", "Prior", "Current", "Change"], [{ wide: true }, {}, {}, {}],
+        co.guidanceChanges.map((g) => [g.metric, g.priorValue, g.currentValue, g.change]),
+      ));
+    if (co.guidanceDelivery.length)
+      concall.blocks.push(tbl(
+        ["Prior guidance", "Horizon", "Guided", "Actual", "Delivery"], [{ wide: true }, {}, { align: "right" }, { align: "right" }, {}],
+        co.guidanceDelivery.map((g) => [g.metric, g.horizon, g.guidedValue, g.actualValue, g.status]),
+      ));
+  }
 
   // 3 · Thesis & Risks
   const thesis = { name: "Thesis & Risks", subtitle: sub, blocks: [] };
@@ -406,6 +569,23 @@ export function buildCsv(report) {
   L.push(csvRow(["Market cap (Rs Cr)", isNum(c.inputs.market_cap_cr) ? c.inputs.market_cap_cr : ""]));
   L.push(csvRow(["Net debt (Rs Cr)", isNum(c.inputs.net_debt_cr) ? c.inputs.net_debt_cr : ""]));
   L.push("");
+  // Latest result (Earnings Hub) — essential figures only; raw numbers.
+  if (c.earnings.present) {
+    const e = c.earnings;
+    L.push(csvRow(["Latest Result", "Reported (Rs Cr)", "YoY %"]));
+    L.push(csvRow(["Revenue", isNum(e.reported.revenue) ? e.reported.revenue : "", isNum(e.yoy.revenuePct) ? e.yoy.revenuePct : ""]));
+    L.push(csvRow(["PAT", isNum(e.reported.pat) ? e.reported.pat : "", isNum(e.yoy.patPct) ? e.yoy.patPct : ""]));
+    L.push(csvRow(["PAT surprise vs consensus %", isNum(e.consensus.patSurprisePct) ? e.consensus.patSurprisePct : ""]));
+    L.push(csvRow(["Post-result return %", isNum(e.postResultReturnPct) ? e.postResultReturnPct : ""]));
+    L.push(csvRow(["Beat / miss", e.beatMiss.overall || ""]));
+    L.push("");
+  }
+  // Top catalyst — the first extracted forward driver, if any.
+  if (c.catalysts.length) {
+    const x = c.catalysts[0];
+    L.push(csvRow(["Top catalyst", x.catalyst, x.stage, x.confidence, x.timing]));
+    L.push("");
+  }
   L.push(csvRow(["Key Takeaways"]));
   c.takeaways.forEach((t) => L.push(csvRow([t])));
   L.push("");

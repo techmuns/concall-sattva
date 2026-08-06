@@ -45,6 +45,16 @@ const pptOnly = {
   next_steps: { monitorables: [], rerating_triggers: [], conviction: "Avoid-watch", conviction_note: "" },
 };
 
+// a report WITH a call-over-call diff on record (sample has none) — exercises the has_prior:true path
+const withCoc = JSON.parse(JSON.stringify(sample));
+withCoc.call_over_call = {
+  has_prior: true, prior_quarter: "Q3FY26", current_quarter: "Q4FY26",
+  verdict_change: { from: "Buy-watch", to: "Hold-watch", direction: "downgrade" },
+  guidance_changes: [{ metric: "EBITDA margin", prior_value: "25%", current_value: "23%", change: "cut" }],
+  guidance_delivery: [{ metric: "Revenue growth", horizon: "FY26", guided_value: 20, actual_value: 22, status: "delivered" }],
+  themes_added: ["Agrochem thaw"], themes_dropped: [], stance_flips: [], note: "Downgraded to Hold-watch on the margin cut.",
+};
+
 // ══ exportFilename ══
 ok(exportFilename(sample, "pdf") === "Munshot-ConcallDeepDive-NAVINFLUOR-Q4FY26.pdf", "filename: ticker + quarter → PDF name");
 ok(exportFilename(sample, "xlsx") === "Munshot-ConcallDeepDive-NAVINFLUOR-Q4FY26.xlsx", "filename: xlsx variant");
@@ -63,6 +73,19 @@ ok(c.verdict.conviction === "Hold-watch" && c.verdict.monitorables.length === 5,
 const ce = reportContent({});
 ok(ce.company === "—" && Array.isArray(ce.takeaways) && ce.takeaways.length === 0, "content: bare {} → guarded empties, no throw");
 ok(ce.model.rows.length === 0 && ce.valuation.pe.fy27e === undefined, "content: bare {} → empty model/valuation");
+// new sections: earnings (raw numbers), keyword hits, catalysts, qa, call-over-call — all guarded
+ok(c.earnings.present === true && c.earnings.reported.revenue === 700 && c.earnings.yoy.patPct === 21.8, "content: earnings mapped with RAW numbers");
+ok(c.earnings.consensus.patSurprisePct === 1.1 && c.earnings.postResultReturnPct === 3.4 && c.earnings.beatMiss.overall === "In-line", "content: earnings consensus surprise + post-result return + beat/miss");
+ok(c.keywordHits.length === 9 && typeof c.keywordHits.find((k) => k.present).count === "number", "content: keyword hits carried, count stays a raw number");
+ok(c.catalysts.length === 3 && c.catalysts[0].stage === "Commissioned" && Array.isArray(c.catalysts[0].keywordsMatched), "content: catalysts mapped (stage + keywordsMatched)");
+ok(c.qa.length === 3 && c.qa[0].analyst === "Rohit Nagraj" && c.qa[0].firm === "Centrum Broking" && c.qa[0].tone === "Confident", "content: qa mapped (analyst + firm + tone)");
+ok(c.callOverCall.hasPrior === false, "content: sample has no call_over_call → hasPrior false");
+// bare {} → new sections all guarded to empty/absent, no throw
+ok(ce.earnings.present === false && ce.keywordHits.length === 0 && ce.catalysts.length === 0 && ce.qa.length === 0 && ce.callOverCall.hasPrior === false, "content: bare {} → new sections all empty/absent");
+// the call-over-call fixture maps with raw guided/actual numbers
+const cco = reportContent(withCoc);
+ok(cco.callOverCall.hasPrior === true && cco.callOverCall.verdictChange.direction === "downgrade", "content: call_over_call fixture → hasPrior + verdict change");
+ok(cco.callOverCall.guidanceDelivery[0].guidedValue === 20 && cco.callOverCall.guidanceDelivery[0].actualValue === 22, "content: guidance delivery keeps RAW guided/actual numbers");
 
 // ══ buildPdfModel ══
 noThrow(() => buildPdfModel(sample), "pdfModel: builds from the real sample");
@@ -88,6 +111,28 @@ ok(pmp.sections.find((s) => s.id === "E").rows[0][1] === "—", "pdfModel: null 
 const allPdfText = JSON.stringify(buildPdfModel(sample));
 ok(!allPdfText.includes("₹"), "pdfModel: no ₹ glyphs anywhere (sanitised to 'Rs')");
 
+// ══ pdfModel: the new sections (Earnings, Keywords, Catalysts, Q&A, Call-over-call) ══
+const pmIds = pm.sections.map((s) => s.id);
+ok(pmIds.includes("B.1") && pmIds.includes("C.9") && pmIds.includes("C.10") && pmIds.includes("C.11"), "pdfModel: sample carries Earnings + Keywords + Catalysts + Q&A sections");
+// order: Earnings (B.1) sits after B·About and before C.1; the concall extras sit after C.8 and before D
+ok(pmIds.indexOf("B") < pmIds.indexOf("B.1") && pmIds.indexOf("B.1") < pmIds.indexOf("C.1"), "pdfModel: Earnings placed after About, before Concall");
+ok(pmIds.indexOf("C.8") < pmIds.indexOf("C.9") && pmIds.indexOf("C.11") < pmIds.indexOf("D"), "pdfModel: Keywords/Q&A placed after Concall, before Thesis");
+const earnSec = pm.sections.find((s) => s.id === "B.1");
+ok(earnSec.rows[0][1] === "700" && earnSec.rows[0][2] === "22.0%", "pdfModel: earnings cells pdf-safe (revenue grouped, YoY %-suffixed)");
+ok(earnSec.footNotes.some((f) => /In-line/.test(f)) && earnSec.footNotes.some((f) => /Post-result/.test(f)), "pdfModel: earnings footnotes carry beat/miss + post-result return");
+const qaSec = pm.sections.find((s) => s.id === "C.11");
+ok(qaSec.rows.length === 3 && /Rohit Nagraj/.test(qaSec.rows[0][0]), "pdfModel: Q&A section has the exchanges (analyst named)");
+// Call-over-call: ABSENT for the sample (no prior), PRESENT (with sub-tables) for the fixture
+ok(!pmIds.includes("C.12"), "pdfModel: no prior → no Call-over-call section (no phantom)");
+const pmc = buildPdfModel(withCoc);
+const pmcIds = pmc.sections.map((s) => s.id);
+ok(pmcIds.includes("C.12") && pmcIds.includes("C.12a") && pmcIds.includes("C.12b"), "pdfModel: with prior → Call-over-call lead + guidance-changes + delivery sections");
+ok(/downgrade/.test(pmc.sections.find((s) => s.id === "C.12").text), "pdfModel: Call-over-call lead paragraph states the verdict direction");
+// PPT-only: NONE of the new sections appear (no earnings/keyword/catalyst/qa/coc data → no phantom sections)
+ok(!["B.1", "C.9", "C.10", "C.11", "C.12"].some((id) => pmp.sections.some((s) => s.id === id)), "pdfModel: PPT-only report → none of the new sections (no phantoms)");
+// the fixture and bare {} never leak ₹ either
+ok(!JSON.stringify(pmc).includes("₹"), "pdfModel: call-over-call fixture stays ₹-free");
+
 // ══ buildWorkbookModel ══
 noThrow(() => buildWorkbookModel(sample), "workbookModel: builds from the real sample");
 noThrow(() => buildWorkbookModel(pptOnly), "workbookModel: builds from a PPT-only report");
@@ -108,6 +153,34 @@ ok(valTable.cols[1].numFmt === "mult" && valTable.rows[0][1] === 44.8, "workbook
 // percentages stored as whole numbers so Excel's 0.0\"%\" shows them correctly (NOT ×100)
 const concall = wm.sheets.find((s) => s.name === "Concall");
 ok(concall.blocks.some((b) => b.type === "table" && b.cols.some((col) => col.color === "stance")), "workbookModel: themes table flags stance colouring");
+
+// ══ workbookModel: the new sections (Latest Result, Keywords, Catalysts, Q&A, Call vs Last Call) ══
+const hasSection = (sheet, title) => sheet.blocks.some((b) => b.type === "section" && b.title === title);
+// Summary "Latest Result" with RAW numbers (Excel number-formats; never pre-formatted strings)
+ok(hasSection(summary, "Latest Result"), "workbookModel: Summary carries a Latest Result section");
+const latestTbls = summary.blocks.filter((b) => b.type === "table");
+const revRow = latestTbls.flatMap((t) => t.rows).find((r) => r[0] === "Revenue");
+ok(revRow && revRow[1] === 700 && revRow[2] === 22, "workbookModel: Latest Result keeps RAW revenue + YoY numbers");
+const patSurpRow = latestTbls.flatMap((t) => t.rows).find((r) => r[0] === "PAT surprise vs consensus");
+ok(patSurpRow && patSurpRow[1] === 1.1, "workbookModel: consensus surprise stays a raw number");
+ok(latestTbls.some((t) => t.cols.some((col) => col.numFmt === "cr")) && latestTbls.some((t) => t.cols.some((col) => col.numFmt === "pct")), "workbookModel: Latest Result tables carry cr + pct numFmt columns");
+// Concall Keywords / Catalysts / Q&A sections
+ok(hasSection(concall, "Keywords") && hasSection(concall, "Catalysts") && hasSection(concall, "Q&A"), "workbookModel: Concall carries Keywords + Catalysts + Q&A sections");
+const catTbl = concall.blocks.find((b) => b.type === "table" && b.headers.includes("Catalyst"));
+ok(catTbl && catTbl.cols.some((col) => col.color === "source") && catTbl.rows.length === 3, "workbookModel: catalysts table has a source-coloured column + all rows");
+const kwTbl = concall.blocks.find((b) => b.type === "table" && b.headers.includes("Keyword"));
+ok(kwTbl && kwTbl.rows.some((r) => typeof r[2] === "number"), "workbookModel: keyword count column stays a raw number");
+// Call vs Last Call: ABSENT for the sample, PRESENT for the fixture with RAW guided/actual numbers
+ok(!hasSection(concall, "Call vs Last Call"), "workbookModel: no prior → no Call vs Last Call section (no phantom)");
+const wmcConcall = buildWorkbookModel(withCoc).sheets.find((s) => s.name === "Concall");
+ok(hasSection(wmcConcall, "Call vs Last Call"), "workbookModel: with prior → Call vs Last Call section appears");
+const delivTbl = wmcConcall.blocks.find((b) => b.type === "table" && b.headers.includes("Guided"));
+ok(delivTbl && delivTbl.rows[0][2] === 20 && delivTbl.rows[0][3] === 22, "workbookModel: guidance delivery keeps RAW guided/actual numbers");
+// PPT-only: none of the new sections (no earnings/keyword/catalyst/qa data → no phantom sections)
+const wmp = buildWorkbookModel(pptOnly);
+ok(!hasSection(wmp.sheets.find((s) => s.name === "Summary"), "Latest Result"), "workbookModel: PPT-only → no Latest Result (no earnings)");
+const wmpConcall = wmp.sheets.find((s) => s.name === "Concall");
+ok(!["Keywords", "Catalysts", "Q&A", "Call vs Last Call"].some((t) => hasSection(wmpConcall, t)), "workbookModel: PPT-only → no Concall extras (no phantoms)");
 
 // ══ provenance: Sources sheet + link cells ══
 const src = wm.sheets.find((s) => s.name === "Sources");
@@ -133,6 +206,8 @@ const csv = buildCsv(sample);
 ok(csv.includes("Munshot · Concall Deep Dive — Sattva Family Office"), "csv: branded header line");
 ok(csv.includes("NAVINFLUOR") && csv.includes("Q4FY26"), "csv: identity present");
 ok(csv.includes("P/E,44.8,34.4"), "csv: valuation row present");
+ok(csv.includes("Latest Result") && /Post-result return %/.test(csv), "csv: Latest Result block present");
+ok(/Top catalyst/.test(csv), "csv: top-catalyst line present");
 ok(/Research observation, not investment advice/.test(csv), "csv: disclaimer present");
 // a field with a comma must be quoted
 ok(/"[^"]*,[^"]*"/.test(csv) || !csv.split("\n").some((l) => l.split(",").length > 6), "csv: comma-bearing fields are quoted");
