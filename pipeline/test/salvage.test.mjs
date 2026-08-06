@@ -118,6 +118,7 @@ const valid = (r) => validate(schema, r, schema).length === 0;
   const s = salvageReport(r, schema);
   ok(s.ok && valid(s.report), "broken earnings → salvaged to skeleton, report valid + ok (not fatal)");
   ok(s.report.earnings && s.report.earnings.reported.revenue === null && s.report.earnings.beat_miss.overall === null, "earnings replaced with the all-null skeleton (correct shape)");
+  ok(s.report.earnings.consensus.pat_est === null && s.report.earnings.consensus.source === null && s.report.earnings.post_result_return_pct === null, "skeleton includes null consensus + post_result_return_pct");
   ok(s.degraded.some((d) => d.startsWith("earnings")), "earnings degradation recorded → report reads partial");
 }
 

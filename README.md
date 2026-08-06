@@ -23,10 +23,12 @@ Cloudflare Worker that also owns the `/api/*` routes.
    server-side and **survive tab-switch / reload** — the page re-attaches and catches up, or jumps
    straight to the finished report. A run that can't be resolved surfaces a clean, themed error.
 3. **Report** — institutional presentation: sticky scroll-spy section nav, right-aligned tabular
-   numbers, an **Earnings** hub (latest reported quarter vs the year-ago quarter with colour-coded YoY
-   and a beat/miss read), an **editable** financial model + live valuation, and the verdict. Header
-   actions: **Export PDF**, **Export Excel**, **Regenerate**, and back-to-library. Older cached reports
-   have no `earnings` block, so the Earnings section is skipped cleanly when absent.
+   numbers, an **Earnings** hub (latest reported quarter vs the year-ago quarter with colour-coded YoY,
+   the analyst-consensus surprise, a beat/miss read, and the post-result share-price return), an
+   **editable** financial model + live valuation, and the verdict. Header actions: **Export PDF**,
+   **Export Excel**, **Regenerate**, and back-to-library. Older cached reports have no `earnings` block,
+   so the Earnings section is skipped cleanly when absent; the consensus/return fields degrade to "—"
+   when a source is unavailable.
 
 The client language never exposes internals (no “GitHub Actions” / “KV” / “workflow”).
 
@@ -152,17 +154,20 @@ Each **summary** item (v1):
 | `verdict_note` | string \| null | the conviction rationale, capped at 280 chars |
 | `headline` | string \| null | the single top takeaway |
 | `tags` | string[] | up to 6 concall classification tags |
-| `result` | `"Beat"` \| `"Miss"` \| `"In-line"` \| null | the earnings beat/miss read (`earnings.beat_miss.overall`); falls back to the classification-tag heuristic on reports with no `earnings` |
+| `result` | `"Beat"` \| `"Miss"` \| `"In-line"` \| null | the earnings beat/miss read (`earnings.beat_miss.overall`) — consensus-driven when available, else the classification-tag heuristic; null on reports with no `earnings` |
 | `guidance_headline` | `{ metric, horizon, value, type }` \| null | the headline guidance line (prefers a hard number) |
 | `top_catalyst` | `{ trigger }` \| `{ metric, yoy_delta }` \| null | the strongest fired trigger, else the first expansion flag |
 | `top_risk` | string \| null | the first concall risk |
 | `reported` | `{ revenue, pat }` (each number \| null) | the reported quarter's headline numbers (INR cr), from `earnings.reported` |
 | `yoy` | `{ revenue_pct, pat_pct }` (each number \| null) | year-on-year growth for revenue and PAT, from `earnings.yoy` |
+| `surprise` | `{ pat_pct }` (number \| null) | PAT surprise vs analyst consensus, from `earnings.consensus.pat_surprise_pct` (best-effort; null when no estimate was sourced) |
+| `post_result_return_pct` | number \| null | share-price return since results, from `earnings.post_result_return_pct` (best-effort; null when no price was sourced) |
 | `partial` | bool | some best-effort fields were unavailable and left blank |
 | `report_path` | string \| null | `#/report/<slug>` — the in-app drill-down |
 
-`reported` and `yoy` are **additive** — the feed stays `version: 1`, and both fill with `null` on
-reports generated before the Earnings Hub existed, so existing consumers are unaffected.
+`reported`, `yoy`, `surprise`, and `post_result_return_pct` are **additive** — the feed stays
+`version: 1`, and each fills with `null` on reports generated before the Earnings Hub (or before its
+consensus / post-result-return step), so existing consumers are unaffected.
 
 **Drill-down:** the OS opens a company by combining this dashboard's origin with the item's
 `report_path` — `<this-dashboard-origin>/#/report/<slug>` (equivalently `origin + report_path`). This
@@ -191,7 +196,9 @@ pipeline/                          Node ESM pipeline (fetch → extract → rese
   kv-put.mjs                       publishes report / progress / error + per-slug library card to KV
   lib/kv.mjs                       CF KV REST helpers (the Action’s only KV writer)
   lib/summary.mjs                  buildConcallSummary — the derived /api/summary read-model (pure)
-  lib/earnings.mjs                 assembleEarnings — the Earnings Hub block (reported quarter + YoY, pure)
+  lib/earnings.mjs                 assembleEarnings — the Earnings Hub block (quarter + YoY + surprise, pure)
+  lib/consensus.mjs                best-effort analyst-consensus estimate extraction (web; isolated)
+  lib/returns.mjs                  pure post-result share-price return math (Yahoo chart parse, unit-tested)
 ```
 
 ## Local development

@@ -18,6 +18,7 @@ import { callLLMStructured, estimateLLMCost, llmApiKey, llmApiKeyEnvName, llmMod
 import { RISK_THESIS_JSON_SCHEMA } from "./lib/research-schema.mjs";
 import { buildRiskThesisMessages, assembleResearch, validateResearch } from "./lib/research-assemble.mjs";
 import { gatherWebContext, researchQueries } from "./lib/websearch.mjs";
+import { CONSENSUS_JSON_SCHEMA, buildConsensusMessages, consensusQueries, assembleConsensus } from "./lib/consensus.mjs";
 import { findOutDir } from "./lib/out.mjs";
 import { log } from "./lib/util.mjs";
 
@@ -77,6 +78,26 @@ async function main() {
     tokens: { research_in: cost.inTok, research_out: cost.outTok, web_in: webCost.inTok, web_out: webCost.outTok },
     est_cost_usd: Number((cost.usd + webCost.usd).toFixed(4)), validated: v.ok, researched_at: merged.meta.generated_at,
   };
+
+  // ── consensus surprise (Earnings Hub; best-effort, ISOLATED from the risk/thesis path above so it
+  // can never regress it): its own targeted queries + one toggle-aware structured extraction grounded
+  // ONLY in that web context. On any failure / no provider / no numbers → skip silently (null). The
+  // result is stashed as report._consensus (a `_`-prefixed staging field stripped at finalize). ──
+  try {
+    const cQueries = consensusQueries(report.meta?.company, report.meta?.quarter);
+    log.step(`Consensus estimates — ${cQueries.length} targeted queries (best-effort)`);
+    const cWeb = await gatherWebContext({ queries: cQueries, openaiKey: openaiKeyForSearch, model: OPENAI_MODEL, firecrawlKey, log });
+    if (cWeb.provider !== "none" && cWeb.context) {
+      const { data: cLlm } = await callLLMStructured({ apiKey, model: LLM_MODEL, messages: buildConsensusMessages(report, cWeb), schema: CONSENSUS_JSON_SCHEMA, schemaName: "consensus_estimates" });
+      const consensus = assembleConsensus(cLlm);
+      if (consensus) { merged._consensus = consensus; log.ok(`consensus: revenue est ₹${consensus.revenue_est ?? "—"}cr · PAT est ₹${consensus.pat_est ?? "—"}cr (via ${cWeb.provider})`); }
+      else log.info("consensus: no usable estimate in web findings — leaving null");
+    } else {
+      log.info("consensus: no web provider/findings — leaving null");
+    }
+  } catch (e) {
+    log.warn(`consensus lookup failed (non-fatal, isolated): ${e.message}`);
+  }
 
   await writeFile(join(dir, "report.json"), JSON.stringify(merged, null, 2));
   log.step(`Wrote ${join("pipeline/out", slug, "report.json")}`);

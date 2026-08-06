@@ -53,6 +53,8 @@ const SECTION_SKELETONS = {
     reported: { revenue: null, ebitda: null, ebitda_margin_pct: null, pat: null, net_margin_pct: null },
     yoy: { revenue_pct: null, ebitda_pct: null, pat_pct: null, prior_quarter: null },
     beat_miss: { overall: null, basis: null },
+    consensus: { revenue_est: null, pat_est: null, revenue_surprise_pct: null, pat_surprise_pct: null, source: null },
+    post_result_return_pct: null,
   }),
 };
 // LOAD-BEARING: if a violation remains under one of these after salvage, we hard-fail (never fake it).

@@ -56,6 +56,38 @@ ok(z.result_date === null && z.quarter === null, "no data → result_date + quar
 ok(z.reported.revenue === null && z.reported.ebitda === null && z.reported.ebitda_margin_pct === null && z.reported.pat === null && z.reported.net_margin_pct === null, "no quarterly → reported all null");
 ok(z.yoy.revenue_pct === null && z.yoy.ebitda_pct === null && z.yoy.pat_pct === null && z.yoy.prior_quarter === null, "no quarterly → yoy all null");
 ok(z.beat_miss.overall === null && z.beat_miss.basis === "call classification", "no classification → overall null, basis constant");
+ok(z.consensus.revenue_est === null && z.consensus.pat_est === null && z.consensus.revenue_surprise_pct === null && z.consensus.pat_surprise_pct === null && z.consensus.source === null, "no _consensus → consensus block all null");
+ok(z.post_result_return_pct === null, "no return in bundle → post_result_return_pct null");
+
+// ══ 5 · consensus surprise + beat/miss precedence + post-result passthrough ══
+const cb = { quarterly: { reported: { revenue: 700, pat: 95 }, year_ago: { revenue: 574, pat: 78 } }, post_result_return_pct: 3.4 };
+const cr = { meta: { quarter: "Q4FY26" }, _consensus: { revenue_est: 680, pat_est: 88, source: "Web", source_url: "https://x" }, concall: { classification: [{ tag: "In-line quarter" }] } };
+const ce = assembleEarnings(cb, cr);
+ok(ce.consensus.revenue_est === 680 && ce.consensus.pat_est === 88 && ce.consensus.source === "Web", "consensus: est + source passthrough from report._consensus");
+ok(ce.consensus.revenue_surprise_pct === 2.9, "consensus: revenue surprise (700−680)/680×100 = 2.9");
+ok(ce.consensus.pat_surprise_pct === 8.0, "consensus: PAT surprise (95−88)/88×100 = 8.0");
+ok(ce.beat_miss.overall === "Beat" && ce.beat_miss.basis === "consensus", "beat_miss: PAT surprise >2 → Beat, basis 'consensus' (wins over the 'In-line' tag)");
+ok(ce.post_result_return_pct === 3.4, "post_result_return_pct passes through from the bundle");
+
+// surprise thresholds: <−2 → Miss; |x|<=2 → In-line (consensus still wins the basis)
+ok(assembleEarnings({ quarterly: { reported: { pat: 80 } } }, { _consensus: { pat_est: 100, source: "Web" } }).beat_miss.overall === "Miss", "beat_miss: PAT surprise <−2 → Miss (basis consensus)");
+{
+  const inl = assembleEarnings({ quarterly: { reported: { pat: 101 } } }, { _consensus: { pat_est: 100, source: "Web" }, concall: { classification: [{ tag: "Beat quarter" }] } });
+  ok(inl.beat_miss.overall === "In-line" && inl.beat_miss.basis === "consensus", "beat_miss: |PAT surprise|<=2 → In-line (consensus overrides the 'Beat' tag)");
+}
+
+// estimate missing or ≤ 0 → surprise null, and beat_miss FALLS BACK to the classification
+{
+  const fb = assembleEarnings({ quarterly: { reported: { revenue: 700, pat: 95 } } }, { _consensus: { revenue_est: 0, pat_est: -5, source: "Web" }, concall: { classification: [{ tag: "Beat quarter" }] } });
+  ok(fb.consensus.revenue_surprise_pct === null && fb.consensus.pat_surprise_pct === null, "consensus: estimate ≤ 0 → surprise null");
+  ok(fb.beat_miss.overall === "Beat" && fb.beat_miss.basis === "call classification", "beat_miss: no computable PAT surprise → classification fallback");
+}
+ok(assembleEarnings({ quarterly: { reported: { pat: 95 } } }, { _consensus: { source: "Web" } }).consensus.pat_surprise_pct === null, "consensus: missing estimate → surprise null");
+
+// a non-enum _consensus.source is sanitised to null (keeps the block schema-valid); a valid one is kept
+ok(assembleEarnings({}, { _consensus: { revenue_est: 100, source: "moneycontrol.com" } }).consensus.source === null, "consensus: non-enum source → null (schema-safe)");
+ok(assembleEarnings({}, { _consensus: { revenue_est: 100, source: "Web" } }).consensus.source === "Web", "consensus: valid enum source preserved");
+noThrow(() => assembleEarnings({ post_result_return_pct: "oops" }, { _consensus: "nope" }), "malformed _consensus / return: no throw");
 
 console.log(fails === 0 ? "\nEARNINGS (assembleEarnings) OFFLINE TESTS OK" : `\n${fails} FAILURE(S)`);
 process.exit(fails ? 1 : 0);

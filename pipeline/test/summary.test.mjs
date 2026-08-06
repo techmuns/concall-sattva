@@ -36,7 +36,9 @@ ok(s.partial === false, "sample: partial defaults false when opts omitted");
 ok(s.report_path === "#/report/navin-fluorine-international", "sample: report_path = #/report/<slug>");
 ok(s.reported.revenue === 700 && s.reported.pat === 95, "sample: reported {revenue,pat} from earnings.reported");
 ok(s.yoy.revenue_pct === 22 && s.yoy.pat_pct === 21.8, "sample: yoy {revenue_pct,pat_pct} from earnings.yoy");
-ok(Object.prototype.hasOwnProperty.call(s, "reported") && Object.keys(s).length === 20, "sample: v1 shape has exactly the 20 fields (2 earnings-derived added, additive)");
+ok(s.surprise.pat_pct === 1.1, "sample: surprise.pat_pct from earnings.consensus.pat_surprise_pct");
+ok(s.post_result_return_pct === 3.4, "sample: post_result_return_pct from earnings.post_result_return_pct");
+ok(Object.prototype.hasOwnProperty.call(s, "surprise") && Object.keys(s).length === 22, "sample: v1 shape has exactly the 22 fields (surprise + post_result_return_pct additive)");
 
 // partial threads through
 ok(buildConcallSummary(sample, { partial: true }).partial === true, "partial:true is carried onto the card");
@@ -71,6 +73,7 @@ ok(p.guidance_headline.value === "Grow double digits" && p.guidance_headline.typ
 ok(p.top_catalyst && p.top_catalyst.metric === "Capacity" && p.top_catalyst.yoy_delta === "+10%", "ppt: no fired trigger → first expansion flag");
 ok(p.top_risk === null, "ppt: empty risks → top_risk null");
 ok(p.reported.revenue === null && p.reported.pat === null && p.yoy.revenue_pct === null && p.yoy.pat_pct === null, "ppt: no earnings block → reported/yoy null-filled");
+ok(p.surprise.pat_pct === null && p.post_result_return_pct === null, "ppt: no earnings → surprise.pat_pct + post_result_return_pct null");
 ok(p.partial === true && p.report_path === "#/report/acme-ltd", "ppt: partial threaded, report_path built");
 
 // short conviction_note passes through unchanged (only long ones are capped)
@@ -86,6 +89,7 @@ ok(e.slug === null && e.company === null && e.sector === null && e.verdict === n
 ok(Array.isArray(e.tags) && e.tags.length === 0, "empty {}: tags degrades to [] (not null)");
 ok(e.result === null && e.guidance_headline === null && e.top_catalyst === null && e.top_risk === null, "empty {}: derived fields all null");
 ok(e.reported.revenue === null && e.reported.pat === null && e.yoy.revenue_pct === null && e.yoy.pat_pct === null, "empty {}: reported/yoy objects present with null leaves");
+ok(e.surprise.pat_pct === null && e.post_result_return_pct === null, "empty {}: surprise.pat_pct + post_result_return_pct null");
 ok(e.partial === false && e.report_path === null, "empty {}: partial false, report_path null when slug is absent");
 
 console.log(fails === 0 ? "\nSUMMARY (buildConcallSummary) OFFLINE TESTS OK" : `\n${fails} FAILURE(S)`);

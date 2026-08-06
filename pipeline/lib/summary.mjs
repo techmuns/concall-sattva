@@ -91,6 +91,8 @@ export function buildConcallSummary(rep, { partial = false } = {}) {
     // Earnings-derived headline numbers (additive, v1-compatible; null on reports without `earnings`).
     reported: { revenue: earnings.reported?.revenue ?? null, pat: earnings.reported?.pat ?? null },
     yoy: { revenue_pct: earnings.yoy?.revenue_pct ?? null, pat_pct: earnings.yoy?.pat_pct ?? null },
+    surprise: { pat_pct: earnings.consensus?.pat_surprise_pct ?? null }, // consensus PAT surprise, %
+    post_result_return_pct: earnings.post_result_return_pct ?? null,     // share-price move since results, %
     partial: !!partial,
     report_path: slug ? `#/report/${slug}` : null,
   };

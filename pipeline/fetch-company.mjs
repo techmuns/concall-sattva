@@ -22,6 +22,7 @@ import * as cheerio from "cheerio";
 import { resolveCompany, parseCompanyPage, parseQuarterly } from "./lib/screener.mjs";
 import { fetchDoc, UA, shouldDegradeToPpt } from "./lib/fetchers.mjs";
 import { extractPdfText } from "./lib/pdf.mjs";
+import { parseYahooChart, postResultReturnPct } from "./lib/returns.mjs";
 import { selfCheck } from "./lib/selfcheck.mjs";
 import { kvPut, kvConfigured } from "./lib/kv.mjs";
 import { log, slugify, round, quarterFromDate, quarterFromTitle, expectedQuarter, resolveQuarter } from "./lib/util.mjs";
@@ -140,6 +141,12 @@ async function main() {
     diagnostics.notes.push(...quarterly.notes.map((n) => `quarterly: ${n}`));
     log.info(`Quarterly ${quarterly.reported.column_label || "?"}: revenue ₹${quarterly.reported.revenue ?? "—"}cr · PAT ₹${quarterly.reported.pat ?? "—"}cr  (YoY vs ${quarterly.year_ago.column_label || "—"})`);
 
+    // ── post-result share-price return (best-effort; Yahoo chart) → report.earnings.post_result_return_pct ──
+    // From the close on/after the result date to the latest close. This host may be blocked by the
+    // environment proxy — on ANY non-200/parse/timeout it returns null and the run continues.
+    const post_result_return_pct = await fetchPostResultReturn(resolved.ticker, latest?.date, diagnostics);
+    log.info(`Post-result return: ${post_result_return_pct == null ? "—" : `${post_result_return_pct}%`}`);
+
     const transcript_available = !!latest?.transcript;
     if (latest && !latest.transcript && latest.ppt) diagnostics.notes.push("PPT-only: latest concall has a PPT but no transcript");
 
@@ -228,6 +235,8 @@ async function main() {
         reported: roundQuarter(quarterly.reported),
         year_ago: roundQuarter(quarterly.year_ago),
       },
+      // → report.earnings.post_result_return_pct (best-effort Yahoo close-to-close; null when blocked)
+      post_result_return_pct,
       // → report.schema.json meta.sources
       sources: {
         transcript_url: latest?.transcript || null,
@@ -309,6 +318,39 @@ function roundQuarter(r) {
   };
 }
 
+const YAHOO_TIMEOUT_MS = 8000;
+/**
+ * Best-effort post-result share-price return via Yahoo's free chart API. Tries <TICKER>.NS then .BO,
+ * with a User-Agent and a short timeout. Returns a number (percent) or null — NEVER throws; the host
+ * being blocked by the environment proxy (403 / timeout) just yields null + a diagnostics note. The
+ * pure percentage math lives in lib/returns.mjs (unit-tested) — this only does the fetch.
+ */
+async function fetchPostResultReturn(ticker, resultDate, diagnostics) {
+  if (!ticker || !resultDate) { diagnostics.notes.push(`post-result return: skipped (no ${ticker ? "result date" : "ticker"})`); return null; }
+  const p1 = Math.floor(Date.parse(resultDate) / 1000);
+  const p2 = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(p1) || p1 <= 0) { diagnostics.notes.push(`post-result return: unparseable result date "${resultDate}"`); return null; }
+  for (const suffix of ["NS", "BO"]) {
+    const sym = `${ticker}.${suffix}`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), YAHOO_TIMEOUT_MS);
+    try {
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?period1=${p1}&period2=${p2}&interval=1d`;
+      const res = await fetch(url, { headers: { "User-Agent": UA }, signal: ctrl.signal });
+      if (!res.ok) { diagnostics.notes.push(`post-result return: ${sym} HTTP ${res.status}`); continue; }
+      const { timestamps, closes } = parseYahooChart(await res.json());
+      const pct = postResultReturnPct(timestamps, closes, p1);
+      if (pct != null) { diagnostics.notes.push(`post-result return: ${pct}% (${sym}, ${closes.length} closes since result)`); return pct; }
+      diagnostics.notes.push(`post-result return: ${sym} — no usable closes`);
+    } catch (e) {
+      diagnostics.notes.push(`post-result return: ${sym} failed (${e.name === "AbortError" ? "timeout" : e.message})`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
 function printSummary(b) {
   log.step("EVIDENCE SUMMARY");
   const rows = [
@@ -322,6 +364,7 @@ function printSummary(b) {
     ["FY26 EBITDA", `₹${b.fy26a.ebitda} cr (OPM ${b.fy26a.ebitda_margin_pct}%)`],
     ["FY26 PAT", `₹${b.fy26a.pat} cr (NPM ${b.fy26a.net_margin_pct}%)`],
     ["Q earnings", b.quarterly ? `${b.quarterly.reported.column_label || "?"}: rev ₹${b.quarterly.reported.revenue ?? "—"}cr · PAT ₹${b.quarterly.reported.pat ?? "—"}cr (YoY vs ${b.quarterly.year_ago.column_label || "—"})` : "—"],
+    ["post-result", b.post_result_return_pct == null ? "—" : `${b.post_result_return_pct}%`],
     ["concall date", b.sources.concall_date || "—"],
     ["transcript", b.documents.transcript ? `${b.documents.transcript.chars} chars via ${b.documents.transcript.via} — ${b.sources.transcript_url}` : (b.meta.transcript_available ? "FAILED to fetch" : "none (PPT-only/absent)")],
     ["ppt", b.documents.ppt ? `${b.documents.ppt.chars} chars via ${b.documents.ppt.via}` : "—"],

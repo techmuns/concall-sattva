@@ -399,8 +399,8 @@
 
     "earnings": {
       "type": "object",
-      "description": "The Earnings Hub: the latest reported quarter vs the year-ago quarter, plus a qualitative beat/miss read from the call. A DERIVED, best-effort projection — every leaf is nullable so a company with no quarterly data still validates (the block then reads all-null and the renderer shows '—'). Numeric consensus estimates and the post-result return are intentionally NOT here yet (a later step adds them).",
-      "required": ["result_date", "quarter", "reported", "yoy", "beat_miss"],
+      "description": "The Earnings Hub: the latest reported quarter vs the year-ago quarter, a qualitative beat/miss read, best-effort analyst-consensus surprise, and the post-result share-price return. A DERIVED, best-effort projection — every leaf is nullable so a company with no quarterly / consensus / price data still validates (the block then reads all-null and the renderer shows '—').",
+      "required": ["result_date", "quarter", "reported", "yoy", "beat_miss", "consensus", "post_result_return_pct"],
       "additionalProperties": false,
       "properties": {
         "result_date": { "type": ["string", "null"], "format": "date", "description": "Date the result / earnings call was reported (mirrors meta.sources.concall_date), or null." },
@@ -432,14 +432,28 @@
         },
         "beat_miss": {
           "type": "object",
-          "description": "A qualitative read of the quarter. `overall` is derived from the concall classification tags for now; consensus-surprise is a later step.",
+          "description": "A qualitative read of the quarter. `overall` is derived from the analyst-consensus PAT surprise when available (basis 'consensus'), else from the concall classification tags (basis 'call classification').",
           "additionalProperties": false,
           "required": ["overall", "basis"],
           "properties": {
             "overall": { "type": ["string", "null"], "enum": ["Beat", "Miss", "In-line", null], "description": "Beat / Miss / In-line, or null when no signal was found." },
-            "basis": { "type": ["string", "null"], "description": "How `overall` was determined — 'call classification' for now." }
+            "basis": { "type": ["string", "null"], "description": "How `overall` was determined — 'consensus' or 'call classification'." }
           }
-        }
+        },
+        "consensus": {
+          "type": "object",
+          "description": "Best-effort analyst consensus for the reported quarter (web-sourced) and the surprise vs the reported numbers. Every leaf nullable — all null when no estimate could be sourced.",
+          "additionalProperties": false,
+          "required": ["revenue_est", "pat_est", "revenue_surprise_pct", "pat_surprise_pct", "source"],
+          "properties": {
+            "revenue_est": { "type": ["number", "null"], "description": "Street / consensus revenue estimate for the quarter, INR crore." },
+            "pat_est": { "type": ["number", "null"], "description": "Street / consensus PAT estimate for the quarter, INR crore." },
+            "revenue_surprise_pct": { "type": ["number", "null"], "description": "(reported.revenue − revenue_est) / |revenue_est| × 100, percent. null when the estimate is missing or ≤ 0." },
+            "pat_surprise_pct": { "type": ["number", "null"], "description": "(reported.pat − pat_est) / |pat_est| × 100, percent. null when the estimate is missing or ≤ 0." },
+            "source": { "type": ["string", "null"], "enum": ["Transcript", "PPT", "Web", "Est.", null], "description": "Provenance of the estimate — the shared source vocabulary (see #/definitions/source), typically 'Web'; null when none was sourced." }
+          }
+        },
+        "post_result_return_pct": { "type": ["number", "null"], "description": "Best-effort share-price return from the close on/after result_date to the latest close, percent. null when no price could be sourced." }
       }
     }
   }

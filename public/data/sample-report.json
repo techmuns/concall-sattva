@@ -181,7 +181,15 @@
     },
     "beat_miss": {
       "overall": "In-line",
-      "basis": "call classification"
-    }
+      "basis": "consensus"
+    },
+    "consensus": {
+      "revenue_est": 695,
+      "pat_est": 94,
+      "revenue_surprise_pct": 0.7,
+      "pat_surprise_pct": 1.1,
+      "source": "Web"
+    },
+    "post_result_return_pct": 3.4
   }
 }

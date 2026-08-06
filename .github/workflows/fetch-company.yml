@@ -115,6 +115,8 @@ jobs:
           node pipeline/test/quarter.test.mjs
           node pipeline/test/summary.test.mjs
           node pipeline/test/earnings.test.mjs
+          node pipeline/test/consensus.test.mjs
+          node pipeline/test/returns.test.mjs
           node worker/test/worker.test.mjs
           node worker/test/analyze.test.mjs
           node worker/test/export.test.mjs

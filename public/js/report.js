@@ -250,44 +250,59 @@ function beatMissChip(overall) {
 const signedPct = (v) => (typeof v === "number" && isFinite(v) ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%` : null);
 
 /**
- * Earnings — the reported quarter vs the year-ago quarter + the call's beat/miss read. DEFENSIVE:
- * older cached reports predate the `earnings` block, so when it's absent this renders NOTHING (and
- * reportSections() drops the nav entry). Every null shows "—". Consensus surprise / post-result
- * return are deliberately not here yet.
+ * Earnings — the reported quarter vs the year-ago quarter, the street's consensus surprise, the
+ * beat/miss read, and the post-result share-price return. DEFENSIVE: older cached reports predate the
+ * `earnings` block (render NOTHING, and reportSections() drops the nav entry) — and every leaf,
+ * including the newer consensus / post-result fields, degrades to "—" when null.
  */
 function earningsSection(report) {
   const e = report && report.earnings;
   if (!e) return ""; // no earnings block (older report) → render nothing
   const rep = e.reported || {};
   const yoy = e.yoy || {};
+  const cons = e.consensus || {};
   const q = e.quarter || report.meta?.quarter || null;
   const yoyHead = yoy.prior_quarter ? `YoY vs ${yoy.prior_quarter}` : "YoY";
 
   const money = (v) => `<span class="font-mono">${rupeesCr(v)}</span>`;
   const marginCell = (v) => `<span class="font-mono">${typeof v === "number" && isFinite(v) ? `${fmt1(v)}%` : "—"}</span>`;
   const na = `<span class="text-slate-400">—</span>`;
-  const yoyCell = (v) => deltaCell(signedPct(v)); // reuse the +/- colour-coded delta cell
+  const pctDelta = (v) => deltaCell(signedPct(v)); // +/- colour-coded delta cell (YoY + surprise)
 
+  // Reported | YoY | consensus Est. | surprise vs Est. Estimates only exist for revenue + PAT.
   const rows = [
-    [`<span class="font-medium text-slate-800">Revenue</span>`, money(rep.revenue), yoyCell(yoy.revenue_pct)],
-    [`<span class="font-medium text-slate-800">EBITDA</span>`, money(rep.ebitda), yoyCell(yoy.ebitda_pct)],
-    [`<span class="text-slate-600">EBITDA margin</span>`, marginCell(rep.ebitda_margin_pct), na],
-    [`<span class="font-medium text-slate-800">PAT</span>`, money(rep.pat), yoyCell(yoy.pat_pct)],
-    [`<span class="text-slate-600">Net margin</span>`, marginCell(rep.net_margin_pct), na],
+    [`<span class="font-medium text-slate-800">Revenue</span>`, money(rep.revenue), pctDelta(yoy.revenue_pct), money(cons.revenue_est), pctDelta(cons.revenue_surprise_pct)],
+    [`<span class="font-medium text-slate-800">EBITDA</span>`, money(rep.ebitda), pctDelta(yoy.ebitda_pct), na, na],
+    [`<span class="text-slate-600">EBITDA margin</span>`, marginCell(rep.ebitda_margin_pct), na, na, na],
+    [`<span class="font-medium text-slate-800">PAT</span>`, money(rep.pat), pctDelta(yoy.pat_pct), money(cons.pat_est), pctDelta(cons.pat_surprise_pct)],
+    [`<span class="text-slate-600">Net margin</span>`, marginCell(rep.net_margin_pct), na, na, na],
   ];
+
+  // Post-result share-price return — its own +/- coloured stat.
+  const ret = e.post_result_return_pct;
+  const returnStat = typeof ret === "number" && isFinite(ret)
+    ? `<span class="font-mono font-semibold ${ret < 0 ? "text-rose-600" : ret > 0 ? "text-emerald-600" : "text-slate-600"}">${signedPct(ret)}</span>`
+    : `<span class="text-slate-400">—</span>`;
 
   const meta = [
     q ? `<span class="font-semibold text-slate-700">${escapeHtml(q)}</span>` : "",
     e.result_date ? `<span>reported ${escapeHtml(e.result_date)}</span>` : "",
   ].filter(Boolean).join(`<span class="text-slate-300 px-1.5">·</span>`);
 
+  const basisHint = e.beat_miss?.basis === "consensus" ? "vs consensus" : e.beat_miss?.basis === "call classification" ? "from the call" : "";
+  const consNote = cons.source ? `Consensus via ${escapeHtml(cons.source)}` : "";
+
   const body = `
     <div class="flex flex-wrap items-center justify-between gap-3 mb-4 text-sm text-slate-500">
       <div class="flex flex-wrap items-center">${meta}</div>
-      <div class="flex items-center gap-2">Call read: ${beatMissChip(e.beat_miss?.overall)}</div>
+      <div class="flex items-center gap-2">Read: ${beatMissChip(e.beat_miss?.overall)}${basisHint ? `<span class="text-xs text-slate-400">${basisHint}</span>` : ""}</div>
     </div>
-    ${table(["Metric", "Reported", yoyHead], rows, [, "num", "num"])}
-    <p class="mt-3 text-xs text-slate-400">Reported quarter vs the same quarter a year ago (company filing). Consensus surprise and the post-result share-price move are not yet included.</p>`;
+    ${table(["Metric", "Reported", yoyHead, "Est.", "vs Est."], rows, [, "num", "num", "num", "num"])}
+    <div class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+      <span class="text-slate-500">Post-result return <span class="ml-1">${returnStat}</span></span>
+      ${consNote ? `<span class="text-xs text-slate-400">${consNote}</span>` : ""}
+    </div>
+    <p class="mt-3 text-xs text-slate-400">Reported quarter vs the year-ago quarter and the street's estimate; post-result return is the share-price move since results. Best-effort — "—" where a source was unavailable.</p>`;
   return sectionCard("Earnings — latest quarter", body);
 }
 
