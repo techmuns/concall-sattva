@@ -10,9 +10,22 @@
 // when its source path is missing, and `tags` degrades to []. No I/O.
 
 const MAX_NOTE = 280; // verdict_note hard cap (chars) — a sentence or two, safe for a feed card.
+const QUARTER_DAYS = 91; // ~one quarter — the step used to ESTIMATE the next result date.
 
 /** Coerce anything to an array (a missing/malformed field degrades to []) so `.map`/`[0]` are safe. */
 const arr = (v) => (Array.isArray(v) ? v : []);
+
+/**
+ * Best-effort ESTIMATED next result date: base date + ~91 days, formatted YYYY-MM-DD; null when there is
+ * no valid base date. Deterministic — a pure function of the report's own dates (no clock read), so the
+ * projection stays reproducible. Clearly an estimate: it just shifts the last result/concall date a quarter.
+ */
+export function estimateNextResultDate(baseIso) {
+  if (!baseIso) return null;
+  const t = Date.parse(baseIso);
+  if (!Number.isFinite(t)) return null;
+  return new Date(t + QUARTER_DAYS * 86400000).toISOString().slice(0, 10);
+}
 
 /** Null-safe hard length cap (no ellipsis): null passes through, non-strings are stringified. */
 function capChars(v, n) {
@@ -130,6 +143,9 @@ export function buildConcallSummary(rep, { partial = false } = {}) {
     yoy: { revenue_pct: earnings.yoy?.revenue_pct ?? null, pat_pct: earnings.yoy?.pat_pct ?? null },
     surprise: { pat_pct: earnings.consensus?.pat_surprise_pct ?? null }, // consensus PAT surprise, %
     post_result_return_pct: earnings.post_result_return_pct ?? null,     // share-price move since results, %
+    // ESTIMATED next result date (best-effort): last result_date (or the concall date) + ~91 days. null on
+    // reports with no base date. Clearly an estimate — the OS labels it as such. Completes F1.06's CIO fields.
+    upcoming_result: estimateNextResultDate(earnings.result_date ?? meta.sources?.concall_date ?? null),
     // Call-over-call signals (additive; null/0 on the first analysis or reports without the diff).
     verdict_change: coc.verdict_change ?? null,                          // { from, to, direction } | null
     guidance_raised: cocCount(coc.guidance_changes, "raised", "change"),

@@ -40,8 +40,9 @@ ok(s.reported.revenue === 700 && s.reported.pat === 95, "sample: reported {reven
 ok(s.yoy.revenue_pct === 22 && s.yoy.pat_pct === 21.8, "sample: yoy {revenue_pct,pat_pct} from earnings.yoy");
 ok(s.surprise.pat_pct === 1.1, "sample: surprise.pat_pct from earnings.consensus.pat_surprise_pct");
 ok(s.post_result_return_pct === 3.4, "sample: post_result_return_pct from earnings.post_result_return_pct");
+ok(s.upcoming_result === "2026-08-05", "sample: upcoming_result = result_date (2026-05-06) + ~91 days (estimate)");
 ok(s.verdict_change === null && s.guidance_raised === 0 && s.guidance_cut === 0 && s.guidance_delivered === 0 && s.guidance_missed === 0, "sample: no call_over_call → verdict_change null + guidance counts 0");
-ok(Object.prototype.hasOwnProperty.call(s, "qa_count") && Object.keys(s).length === 29, "sample: v1 shape has exactly the 29 fields (qa_count additive)");
+ok(Object.prototype.hasOwnProperty.call(s, "upcoming_result") && Object.keys(s).length === 30, "sample: v1 shape has exactly the 30 fields (upcoming_result additive)");
 
 // call-over-call signals populate from the call_over_call block
 {
@@ -102,6 +103,7 @@ ok(p.top_catalyst && p.top_catalyst.metric === "Capacity" && p.top_catalyst.yoy_
 ok(p.top_risk === null, "ppt: empty risks → top_risk null");
 ok(p.reported.revenue === null && p.reported.pat === null && p.yoy.revenue_pct === null && p.yoy.pat_pct === null, "ppt: no earnings block → reported/yoy null-filled");
 ok(p.surprise.pat_pct === null && p.post_result_return_pct === null, "ppt: no earnings → surprise.pat_pct + post_result_return_pct null");
+ok(p.upcoming_result === null, "ppt: no result_date / concall_date → upcoming_result null");
 ok(p.keywords_present === 0, "ppt: no keyword_hits → keywords_present 0");
 ok(p.qa_count === 0, "ppt: no qa block → qa_count 0");
 ok(p.partial === true && p.report_path === "#/report/acme-ltd", "ppt: partial threaded, report_path built");
@@ -123,6 +125,7 @@ ok(e.qa_count === 0, "empty {}: qa_count 0");
 ok(e.verdict_change === null && e.guidance_raised === 0 && e.guidance_cut === 0 && e.guidance_delivered === 0 && e.guidance_missed === 0, "empty {}: call-over-call signals null/0");
 ok(e.reported.revenue === null && e.reported.pat === null && e.yoy.revenue_pct === null && e.yoy.pat_pct === null, "empty {}: reported/yoy objects present with null leaves");
 ok(e.surprise.pat_pct === null && e.post_result_return_pct === null, "empty {}: surprise.pat_pct + post_result_return_pct null");
+ok(e.upcoming_result === null, "empty {}: upcoming_result null (no base date)");
 ok(e.partial === false && e.report_path === null, "empty {}: partial false, report_path null when slug is absent");
 
 console.log(fails === 0 ? "\nSUMMARY (buildConcallSummary) OFFLINE TESTS OK" : `\n${fails} FAILURE(S)`);

@@ -64,6 +64,15 @@ const SECTION_SKELETONS = {
 // LOAD-BEARING: if a violation remains under one of these after salvage, we hard-fail (never fake it).
 const LOAD_BEARING = ["$.meta", "$.financials", "$.key_takeaways", "$.next_steps"];
 
+// Post-template OPTIONAL sections/arrays (added after the original schema). Their ABSENCE on a legacy /
+// first-run / PPT-only report is EXPECTED, not a data gap — materialize a valid empty to keep the report
+// schema-clean but do NOT flag the report `partial`. A PRESENT-but-malformed one still degrades (a
+// wrongly-captured value THIS quarter is a real problem). keyword_hits/catalysts/qa are absent-OK arrays
+// (step 1); earnings is an absent-OK required section backfilled in step 4; call_over_call's absence is
+// already handled by the step-4 "absent optional" skip. Without this, a complete-for-its-era legacy
+// report would show a false "some data was unavailable" note.
+const ABSENT_OK_OPTIONAL = new Set(["earnings", "concall.keyword_hits", "concall.catalysts", "concall.qa"]);
+
 /**
  * Try to make `report` schema-valid by degrading only best-effort fields. Returns:
  *   { report, ok, degraded, fatal, errors }
@@ -85,10 +94,10 @@ export function salvageReport(report, schema) {
     const node = schemaAt(schema, path);
     if (!node || !node.items) continue;
     const list = get(r, path);
-    // A missing (undefined) or wrong-typed best-effort array is materialized to [] AND recorded — an
-    // absent required section means data was unavailable, so the report must read as partial, not
-    // silently "complete" (no marker / no client note / no Action log).
-    if (!Array.isArray(list)) { setPath(r, path, []); degraded.push(`${path}: unavailable`); continue; }
+    // A missing (undefined) or wrong-typed best-effort array is materialized to []. A REQUIRED-era array's
+    // absence means data was unavailable, so the report reads as partial; an ABSENT-OK post-template array
+    // (keyword_hits/catalysts/qa) is backfilled SILENTLY — its absence on a legacy report is not a gap.
+    if (!Array.isArray(list)) { setPath(r, path, []); if (!ABSENT_OK_OPTIONAL.has(path)) degraded.push(`${path}: unavailable`); continue; }
     const kept = list.filter((it) => validate(node.items, it, schema).length === 0);
     if (kept.length !== list.length) { setPath(r, path, kept); degraded.push(`${path}: dropped ${list.length - kept.length} malformed item(s)`); }
   }
@@ -115,8 +124,14 @@ export function salvageReport(report, schema) {
     const node = schema.properties && schema.properties[sec];
     if (!node) continue;
     const required = Array.isArray(schema.required) && schema.required.includes(sec);
-    if (!required && !(sec in r)) continue; // absent optional section is fine — leave it out
-    if (validate(node, r[sec], schema).length) { r[sec] = SECTION_SKELETONS[sec](); degraded.push(`${sec}: replaced with empty (unavailable)`); }
+    const absent = !(sec in r);
+    if (absent && !required) continue; // absent optional section (e.g. call_over_call) is fine — leave it out
+    if (validate(node, r[sec], schema).length) {
+      r[sec] = SECTION_SKELETONS[sec]();
+      // A PRESENT-but-malformed section degrades (a real problem this quarter); an ABSENT post-template
+      // section (legacy report, e.g. earnings) is backfilled SILENTLY — its absence is not a data gap.
+      if (!(absent && ABSENT_OK_OPTIONAL.has(sec))) degraded.push(`${sec}: replaced with empty (unavailable)`);
+    }
   }
 
   // 5 · publish ONLY if the salvaged report is genuinely schema-valid (not merely free of load-bearing

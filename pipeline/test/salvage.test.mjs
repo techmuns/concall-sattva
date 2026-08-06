@@ -122,14 +122,17 @@ const valid = (r) => validate(schema, r, schema).length === 0;
   ok(s.degraded.some((d) => d.startsWith("earnings")), "earnings degradation recorded → report reads partial");
 }
 
-// a MISSING earnings block (a report generated before the Earnings Hub) → skeleton, partial, not fatal
+// a MISSING earnings block (a report generated before the Earnings Hub) → skeleton, valid, and NOT
+// marked partial: earnings is an absent-OK post-template section, so a complete-for-its-era legacy
+// report must not show a false "some data was unavailable" note. (A PRESENT-but-malformed block above
+// DOES still degrade — that is a real problem this quarter.)
 {
   const r = clone();
   delete r.earnings;
   const s = salvageReport(r, schema);
   ok(s.ok && valid(s.report) && s.report.earnings, "missing earnings → skeleton, valid + ok (not a hard fail)");
   ok(s.report.earnings.yoy.prior_quarter === null, "skeleton earnings.yoy.prior_quarter is null");
-  ok(s.degraded.some((d) => d.startsWith("earnings")), "missing earnings recorded as degraded");
+  ok(!s.degraded.some((d) => d.startsWith("earnings")), "absent earnings backfilled SILENTLY (legacy report is not falsely partial)");
 }
 
 // keyword_hits / catalysts are BEST-EFFORT arrays: malformed items dropped (partial), never fatal
@@ -195,6 +198,38 @@ const valid = (r) => validate(schema, r, schema).length === 0;
   ok(s.ok && valid(s.report), "valid call_over_call diff → valid + ok");
   ok(s.report.call_over_call.has_prior === true && s.report.call_over_call.verdict_change.direction === "downgrade", "valid call_over_call preserved (not degraded to skeleton)");
   ok(!s.degraded.some((d) => d.startsWith("call_over_call")), "a valid call_over_call is not recorded as degraded");
+}
+
+// ══ PARTIAL-FLAG HARDENING — a complete report is never falsely partial ══
+// (a) a FULLY-populated valid report (earnings + call_over_call{has_prior:true} + keyword_hits +
+// catalysts + qa ALL present) salvages with degraded == [] — it is NOT marked partial.
+{
+  const r = clone(); // the sample already carries earnings + keyword_hits + catalysts + qa
+  r.call_over_call = { has_prior: true, prior_quarter: "Q3FY26", current_quarter: "Q4FY26",
+    verdict_change: { from: "Buy-watch", to: "Hold-watch", direction: "downgrade" },
+    guidance_changes: [{ metric: "EBITDA margin", prior_value: "25%", current_value: "23%", change: "cut" }],
+    guidance_delivery: [{ metric: "Revenue growth", horizon: "FY26", guided_value: 20, actual_value: 22, status: "delivered" }],
+    themes_added: ["Agrochem"], themes_dropped: [], stance_flips: [], note: "Downgraded." };
+  const s = salvageReport(r, schema);
+  ok(valid(s.report) && s.ok && s.degraded.length === 0, "HARDEN: a fully-populated valid report → degraded == [] (NEVER marked partial)");
+}
+
+// (b) a report that simply OMITS the optional post-template sections (earnings, keyword_hits, catalysts,
+// qa, call_over_call) is NOT marked partial for their absence — while a genuinely-malformed best-effort
+// field in the SAME report still degrades (so partial still means something).
+{
+  const r = clone();
+  delete r.earnings; delete r.concall.keyword_hits; delete r.concall.catalysts; delete r.concall.qa; // (sample has no call_over_call)
+  const s = salvageReport(r, schema);
+  ok(valid(s.report) && s.ok, "HARDEN: base report omitting the optional sections → valid + ok");
+  ok(s.degraded.length === 0, "HARDEN: absent optional sections are NOT flagged partial (no false 'data unavailable')");
+  ok(!("call_over_call" in s.report) && s.report.earnings && Array.isArray(s.report.concall.qa), "HARDEN: absent call_over_call left out; earnings + qa backfilled to a valid empty");
+
+  const r2 = clone();
+  delete r2.earnings; delete r2.concall.keyword_hits; delete r2.concall.catalysts; delete r2.concall.qa;
+  r2.concall.themes.push({ theme: "Bad", stance: "Bullish", evidence: "x", source: "Transcript" }); // a REAL malformed field
+  const s2 = salvageReport(r2, schema);
+  ok(s2.degraded.length === 1 && s2.degraded[0].startsWith("concall.themes"), "HARDEN: a genuinely-malformed field still degrades (partial keeps its meaning)");
 }
 
 console.log(fails === 0 ? "\nSALVAGE (best-effort partial) OFFLINE TESTS OK" : `\n${fails} FAILURE(S)`);

@@ -23,17 +23,21 @@ Cloudflare Worker that also owns the `/api/*` routes.
    server-side and **survive tab-switch / reload** — the page re-attaches and catches up, or jumps
    straight to the finished report. A run that can't be resolved surfaces a clean, themed error.
 3. **Report** — institutional presentation: sticky scroll-spy section nav, right-aligned tabular
-   numbers, an **Earnings** hub (latest reported quarter vs the year-ago quarter with colour-coded YoY,
-   the analyst-consensus surprise, a beat/miss read, and the post-result share-price return), a
-   **Keywords & Catalysts** section (Sattva's fixed keyword scan + catalysts extracted from the call
-   with stage / confidence / timing), a **Q&A — Who Said What** section (the substantive analyst
-   question → management answer exchanges with speaker attribution — analyst + firm, the responder, a
-   tone read, and a verbatim quote), a **Call vs Last Call** section (from the 2nd analysis onward — a
-   deterministic diff of verdict, guidance revisions, and guidance delivered-vs-promised vs the prior
-   quarter), an **editable** financial model + live valuation, and the verdict.
-   Header actions: **Export PDF**, **Export Excel**, **Regenerate**, and back-to-library. Sections that
-   post-date the template (Earnings, Keywords & Catalysts, Q&A) are skipped cleanly on older cached
-   reports that lack those fields; best-effort fields degrade to "—" when a source is unavailable.
+   numbers, and — just below the key takeaways — a compact **At a Glance** snapshot chip row (verdict,
+   result + PAT surprise, guidance raised/cut, top catalyst, and the estimated next result date) that
+   mirrors the family-office OS card. Then an **Earnings** hub (latest reported quarter vs the year-ago
+   quarter with colour-coded YoY, the analyst-consensus surprise, a beat/miss read, and the post-result
+   share-price return), a **Keywords & Catalysts** section (Sattva's fixed keyword scan + catalysts
+   extracted from the call with stage / confidence / timing), a **Q&A — Who Said What** section (the
+   substantive analyst question → management answer exchanges with speaker attribution — analyst + firm,
+   the responder, a tone read, and a verbatim quote), a **Call vs Last Call** section (from the 2nd
+   analysis onward — a deterministic diff of verdict, guidance revisions, and guidance
+   delivered-vs-promised vs the prior quarter), an **editable** financial model + live valuation, and the
+   verdict. Header actions: **Export PDF**, **Export Excel**, **Regenerate**, and back-to-library — the
+   PDF and Excel exports carry every section above (Earnings, Keywords & Catalysts, Q&A, Call vs Last
+   Call included). Sections that post-date the template (Earnings, Keywords & Catalysts, Q&A, Call vs
+   Last Call, At a Glance) are skipped cleanly on older cached / first-run reports that lack those
+   fields; best-effort fields degrade to "—" when a source is unavailable.
 
    The **Keyword & Catalyst engine** has two parts: a DETERMINISTIC keyword scan (no LLM) over
    `CONCALL_KEYWORDS` (a single editable list in `pipeline/lib/keywords.mjs`), and a best-effort,
@@ -185,14 +189,18 @@ Each **summary** item (v1):
 | `verdict_change` | `{ from, to, direction }` \| null | call-over-call conviction change (`direction` = upgrade/downgrade/unchanged); null on the first analysis or reports without a prior |
 | `guidance_raised` / `guidance_cut` | integer | how many guidance metrics were raised / cut vs the previous quarter's call |
 | `guidance_delivered` / `guidance_missed` | integer | how many of last call's guidance items the reported actuals delivered / missed (conservative — see below) |
+| `upcoming_result` | string \| null | **ESTIMATED** next result date (`YYYY-MM-DD`) — the last `earnings.result_date` (or the concall date) + ~91 days; null when the report has no base date. A deterministic estimate, not a company-confirmed date — the OS labels it as such |
 | `partial` | bool | some best-effort fields were unavailable and left blank |
 | `report_path` | string \| null | `#/report/<slug>` — the in-app drill-down |
 
 `reported`, `yoy`, `surprise`, `post_result_return_pct`, `keywords_present`, `qa_count`,
-`verdict_change`, and the four `guidance_*` counts are **additive** — the feed stays `version: 1`, and
-each fills with `null`/`0` on reports generated before the relevant step (Earnings Hub, its consensus /
-post-result-return step, the Keyword & Catalyst engine, the Q&A engine, or the call-over-call diff), so
-existing consumers are unaffected.
+`verdict_change`, the four `guidance_*` counts, and `upcoming_result` are **additive** — the feed stays
+`version: 1`, and each fills with `null`/`0` on reports generated before the relevant step (Earnings Hub,
+its consensus / post-result-return step, the Keyword & Catalyst engine, the Q&A engine, or the
+call-over-call diff), so existing consumers are unaffected. Together with `verdict` (conviction),
+`result`, `surprise`, the `guidance_*` counts and `top_catalyst`, `upcoming_result` completes the CIO
+"latest surprise / guidance change / top catalyst / next result" fields the family-office OS shows per
+company (F1.06).
 `top_catalyst` gained a richer `{ catalyst, stage, confidence, timing }` shape but still returns the old
 trigger/expansion-flag shapes on reports without catalysts.
 
@@ -208,6 +216,19 @@ guidance metric maps cleanly to a reported actual and both numbers parse; otherw
 `report_path` — `<this-dashboard-origin>/#/report/<slug>` (equivalently `origin + report_path`). This
 app already routes that hash on load (`public/js/app.js` → `parseReportHash`), rendering the report
 directly or falling back to its landing screen if the slug is unknown.
+
+**OS integration story (two touchpoints).** The family-office OS needs nothing more than (1) **the
+summary feed** — `GET /api/summary` returns one compact `version: 1` card per company (the fields
+above), which the OS renders as its per-company "Earnings & Catalysts" glance and CIO row; and (2) **the
+deep link** — each card's `report_path` opens the full concall deep-dive here. The same signals the OS
+shows on a card (verdict, result, guidance change, top catalyst, next result) are the ones the report
+itself surfaces in **At a Glance**, so the card and the drill-down agree.
+
+**Intentionally out of scope (this dashboard).** Two document items are deliberately *not* built here:
+the **investment-memo updater** is a *separate* dashboard (this one is the concall deep-dive + its feed,
+not the memo store); and **annual-report catalysts** are a later wire-in — the catalyst engine is
+already isolated and scoped to the concall transcript / PPT, so extending it to annual reports is an
+additive change with no schema impact.
 
 ## Repo layout
 
@@ -257,6 +278,9 @@ node pipeline/test/model.test.mjs
 node worker/test/worker.test.mjs
 node worker/test/analyze.test.mjs
 node worker/test/export.test.mjs
+# …plus salvage · selfcheck · quarter · summary · earnings · consensus · returns · keywords ·
+# catalysts · callovercall · qa · legacy (pipeline) and provenance · summary (worker). The full
+# list is the "offline unit tests" step in .github/workflows/fetch-company.yml.
 ```
 
 ## Secrets & bindings the owner must add

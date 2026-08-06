@@ -167,6 +167,88 @@ function keyTakeaways(report) {
   </section>`;
 }
 
+// ── At a Glance — a compact, defensive snapshot chip row mirroring the family-office OS card ──
+const GLANCE_CONV_STYLES = {
+  "Buy-watch": "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  "Hold-watch": "bg-amber-50 text-amber-700 ring-amber-200",
+  "Avoid-watch": "bg-rose-50 text-rose-700 ring-rose-200",
+};
+const GLANCE_RESULT_STYLES = {
+  Beat: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  Miss: "bg-rose-50 text-rose-700 ring-rose-200",
+  "In-line": "bg-slate-100 text-slate-600 ring-slate-200",
+};
+const QUARTER_MS = 91 * 24 * 60 * 60 * 1000; // ~one quarter — the step used to ESTIMATE the next result date
+
+/** Client-side estimated next result date (base date + ~91 days → YYYY-MM-DD); null on no/invalid base.
+ *  Mirrors summary.mjs's estimateNextResultDate so the report and the OS card agree. */
+function estNextResultDate(baseIso) {
+  if (!baseIso) return null;
+  const t = Date.parse(baseIso);
+  if (!Number.isFinite(t)) return null;
+  return new Date(t + QUARTER_MS).toISOString().slice(0, 10);
+}
+
+/** The strongest catalyst for the glance chip: highest confidence (High>Medium>Low), then original order. */
+function glanceTopCatalyst(concall) {
+  const list = (Array.isArray(concall && concall.catalysts) ? concall.catalysts : []).filter((x) => x && typeof x.catalyst === "string" && x.catalyst.trim());
+  if (!list.length) return null;
+  const rank = { High: 0, Medium: 1, Low: 2 };
+  return list.slice().sort((a, b) => (rank[a.confidence] ?? 3) - (rank[b.confidence] ?? 3))[0];
+}
+
+/**
+ * "At a Glance" — a compact chip row (below Key Takeaways) mirroring what the family-office OS shows for
+ * this company: verdict, result (beat/miss + PAT surprise %), guidance change (raised/cut), top catalyst,
+ * and the ESTIMATED next result date. Fully DEFENSIVE: each chip renders ONLY when its data exists, and
+ * the whole row is omitted when nothing qualifies (older / first-run / PPT-only reports).
+ */
+function atAGlanceSection(report) {
+  const r = report || {};
+  const concall = r.concall || {};
+  const earnings = r.earnings || {};
+  const coc = r.call_over_call || {};
+  const num = (v) => typeof v === "number" && isFinite(v);
+  const chips = [];
+  const glanceChip = (label, value, cls) => `<span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs ring-1 ring-inset ${cls}"><span class="text-slate-400">${escapeHtml(label)}</span><span class="font-semibold">${escapeHtml(value)}</span></span>`;
+
+  // verdict (conviction)
+  const verdict = r.next_steps && r.next_steps.conviction;
+  if (verdict) chips.push(glanceChip("Verdict", verdict, GLANCE_CONV_STYLES[verdict] || "bg-slate-100 text-slate-600 ring-slate-200"));
+
+  // result — beat/miss (+ PAT surprise % when present)
+  const overall = earnings.beat_miss && earnings.beat_miss.overall;
+  if (overall) {
+    const surp = earnings.consensus && earnings.consensus.pat_surprise_pct;
+    const sfx = num(surp) ? ` ${surp >= 0 ? "+" : ""}${surp}%` : "";
+    chips.push(glanceChip("Result", `${overall}${sfx}`, GLANCE_RESULT_STYLES[overall] || "bg-slate-100 text-slate-600 ring-slate-200"));
+  }
+
+  // guidance change (raised/cut) — only when a prior is on record AND something actually moved
+  if (coc.has_prior) {
+    const cnt = (k) => (Array.isArray(coc.guidance_changes) ? coc.guidance_changes.filter((g) => g && g.change === k).length : 0);
+    const raised = cnt("raised"), cut = cnt("cut");
+    if (raised || cut) chips.push(glanceChip("Guidance", `${raised} raised · ${cut} cut`, "bg-indigo-50 text-indigo-700 ring-indigo-200"));
+  }
+
+  // top catalyst (short)
+  const cat = glanceTopCatalyst(concall);
+  if (cat) chips.push(glanceChip("Catalyst", cat.catalyst.length > 60 ? cat.catalyst.slice(0, 59) + "…" : cat.catalyst, "bg-violet-50 text-violet-700 ring-violet-200"));
+
+  // upcoming (estimated) result date
+  const next = estNextResultDate((earnings.result_date) || (r.meta && r.meta.sources && r.meta.sources.concall_date) || null);
+  if (next) chips.push(glanceChip("Next result (est.)", next, "bg-slate-100 text-slate-600 ring-slate-200"));
+
+  if (!chips.length) return ""; // nothing qualifies → omit the whole row
+  return `
+  <div class="fade-in -mt-4 mb-8">
+    <div class="flex items-center gap-2 mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+      <i data-lucide="gauge" class="w-3.5 h-3.5"></i>At a Glance
+    </div>
+    <div class="flex flex-wrap gap-2">${chips.join("")}</div>
+  </div>`;
+}
+
 // ── 3 · Section B — About ───────────────────────────────────────────────────
 function aboutSection(report) {
   const a = report.about ?? {};
@@ -1222,6 +1304,8 @@ export function renderReport(report) {
   return [
     headerStrip(r),
     anchor("sec-takeaways", keyTakeaways(r)),
+    // At a Glance — a compact snapshot chip row mirroring the OS card; renders nothing when nothing qualifies.
+    atAGlanceSection(r),
     anchor("sec-about", aboutSection(r)),
     // Earnings only when present — older cached reports have no `earnings` (render nothing, no anchor).
     r.earnings ? anchor("sec-earnings", earningsSection(r)) : "",
