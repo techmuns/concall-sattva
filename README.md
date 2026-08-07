@@ -22,6 +22,14 @@ Cloudflare Worker that also owns the `/api/*` routes.
    the call → Reading commentary → Researching → Fact-checking → Modelling → Assembling). Runs are
    server-side and **survive tab-switch / reload** — the page re-attaches and catches up, or jumps
    straight to the finished report. A run that can't be resolved surfaces a clean, themed error.
+   The screen is a **view of a run, never its owner**: **Back to library** leaves it running (there is
+   no cancel — leaving can't kill a job), so you can queue **several companies at once**
+   (up to `MAX_PARALLEL_RUNS`, currently 4 — each is an independent Action, keyed by its own slug) and
+   read older reports while they cook. Every live run stays visible in the **In progress** strip on the
+   landing screen and in a floating **run dock** everywhere else — with its stage, a live bar and one
+   click to jump back in. A run that finishes while you're elsewhere raises a "report ready" toast and
+   turns into an **Open report** row; a failed one shows why, with **Try again**. The registry is
+   persisted, so a reload re-adopts every run still in flight.
 3. **Report** — institutional presentation: sticky scroll-spy section nav, right-aligned tabular
    numbers, and — just below the key takeaways — a compact **At a Glance** snapshot chip row (verdict,
    result + PAT surprise, guidance raised/cut, top catalyst, and the estimated next result date) that
@@ -259,9 +267,11 @@ worker/index.js                    Worker: /api/* routes (search/reports/summary
 worker/test/                       offline suites: worker · analyze · export · provenance · summary
 public/
   index.html                       three-screen shell + brand styles (Sattva Family Office)
-  js/app.js                        router · landing/search/library · loading/poll/resume · report mount
+  js/app.js                        router · landing/search/library · run manager (parallel background
+                                   runs, dock/strip, poll+resume) · report mount
   js/report.js                     report renderer + editable model/valuation (pure recompute)
-  js/analyze.js                    pure Analyze helpers (slug, stages, sort, relative-time, resume)
+  js/analyze.js                    pure Analyze helpers (slug, hash routes, stages, sort, relative-time,
+                                   run registry: normalise/upsert/prune/persist many parallel runs)
   js/export.js                     STEP 12 — client-side PDF + Excel builders (+ CSV fallback)
   js/ui.js                         DOM/format helpers (escapeHtml, debounce, …)
   data/
@@ -353,7 +363,8 @@ Nothing writes secrets into the repo, into KV, or into any exported file.
 ## How Sattva Family Office uses it
 
 1. Open the dashboard, **search** a stock (e.g. type `RELIAN`) → India-listed matches only.
-2. **Run Analyze** → watch the staged progress (you can switch tabs / reload; it resumes).
+2. **Run Analyze** → watch the staged progress, or hit **Back to library** and let it cook in the
+   background while you queue up other companies and read older reports.
 3. Read the **report** — scroll-spy nav, institutional tables, editable model + live valuation, verdict.
 4. **Export PDF** (a packed research note) or **Export Excel** (a colour-graded workbook) to share.
 5. Back on Landing, the run is saved in the **library** — reopen instantly, or **Re-run** to refresh.
@@ -366,6 +377,8 @@ from `./public` via the `ASSETS` binding; `worker/index.js` owns `/api/*`.
 ## What's done (Step 12 — final)
 
 - ✅ Three-screen product (Landing search + library · Loading resume-proof · Report).
+- ✅ **Parallel background runs** — leaving the progress screen never cancels; several companies can be
+  analysed at once, tracked in the run dock / in-progress strip and re-adopted after a reload.
 - ✅ Live, on-demand pipeline: browser → Worker → GitHub Action → KV, one company per run.
 - ✅ Saved-runs library (per-slug cards, newest first, instant cached open + re-run).
 - ✅ Polished institutional report (editable model, live valuation, scroll-spy, verdict).
