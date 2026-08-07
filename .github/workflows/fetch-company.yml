@@ -127,6 +127,7 @@ jobs:
           node worker/test/export.test.mjs
           node worker/test/provenance.test.mjs
           node worker/test/summary.test.mjs
+          node worker/test/reportsearch.test.mjs
 
       # No-save install (deps are NOT committed — see pipeline/BUNDLE.md).
       - name: Install deps (no-save) + Chromium

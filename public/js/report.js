@@ -1292,6 +1292,103 @@ export function reportSections(report) {
   return out;
 }
 
+// ── in-report keyword search — a pure, guarded index over the report's text ──────────────────────
+const _sx = (v) => (v == null ? "" : String(v)).trim();
+const _ax = (v) => (Array.isArray(v) ? v : []);
+
+/**
+ * Build a flat, searchable index of the report's text content. Each entry is
+ *   { id: <section anchor>, section: <nav label>, kind: <short type>, text: <searchable line> }
+ * so a keyword search can surface matching lines and jump to the right section. PURE; never throws on a
+ * partial / legacy / empty report (every field is guarded). Entries with no text are dropped.
+ */
+export function buildReportSearchIndex(report) {
+  const r = report || {};
+  const c = r.concall || {};
+  const ns = r.next_steps || {};
+  const out = [];
+  const push = (id, section, kind, ...parts) => {
+    const text = parts.map(_sx).filter(Boolean).join(" — ");
+    if (text) out.push({ id, section, kind, text });
+  };
+
+  _ax(r.key_takeaways).forEach((t) => push("sec-takeaways", "Key Takeaways", "Takeaway", t));
+
+  const about = r.about || {};
+  push("sec-about", "About", "Sector", about.sector, about.sub_sector);
+  _ax(about.products).forEach((p) => push("sec-about", "About", "Product", p));
+  _ax(about.segments).forEach((s) => push("sec-about", "About", "Segment", s));
+
+  if (r.earnings) push("sec-earnings", "Earnings", "Earnings", r.earnings.quarter, r.earnings.beat_miss && r.earnings.beat_miss.overall && `${r.earnings.beat_miss.overall} vs consensus`);
+
+  _ax(c.guidance).forEach((g) => push("sec-concall", "Concall", "Guidance", g && g.metric, g && (g.value || g.statement)));
+  _ax(c.themes).forEach((t) => push("sec-concall", "Concall", "Theme", t && t.theme, t && t.evidence));
+  _ax(c.expansion_flags).forEach((f) => push("sec-concall", "Concall", "Expansion flag", f && f.metric, f && f.driver));
+  _ax(c.thesis_triggers).forEach((t) => push("sec-concall", "Concall", "Thesis trigger", t && t.trigger, t && t.evidence));
+  _ax(c.classification).forEach((t) => push("sec-concall", "Concall", "Classification", t && t.tag, t && t.justification));
+  _ax(c.risks).forEach((x) => push("sec-concall", "Concall", "Risk", x && x.risk, x && x.type));
+  _ax(c.management_tone).forEach((t) => push("sec-concall", "Concall", "Management tone", t && t.theme, t && t.tone));
+  _ax(c.analyst_tone && c.analyst_tone.hot_themes).forEach((t) => push("sec-concall", "Concall", "Hot theme", t));
+
+  _ax(c.keyword_hits).filter((k) => k && k.present).forEach((k) => push("sec-keywords", "Keywords", "Keyword", k.keyword, k.sample));
+  _ax(c.catalysts).forEach((x) => push("sec-keywords", "Keywords", "Catalyst", x && x.catalyst, x && x.evidence));
+
+  _ax(c.qa).forEach((x) => push("sec-qa", "Q&A", "Q&A", x && x.analyst, x && x.firm, x && x.topic, x && x.question, x && x.response));
+
+  const coc = r.call_over_call;
+  if (coc && coc.has_prior) {
+    push("sec-callovercall", "Call vs Last", "Call-over-call", coc.note);
+    _ax(coc.guidance_changes).forEach((g) => push("sec-callovercall", "Call vs Last", "Guidance change", g && g.metric, g && g.change));
+    _ax(coc.themes_added).forEach((t) => push("sec-callovercall", "Call vs Last", "New theme", t));
+    _ax(coc.themes_dropped).forEach((t) => push("sec-callovercall", "Call vs Last", "Dropped theme", t));
+  }
+
+  _ax(r.thesis).forEach((t) => push("sec-thesis", "Thesis", "Thesis", t && t.point));
+  _ax(r.anti_thesis).forEach((t) => push("sec-thesis", "Thesis", "Anti-thesis", t && t.point));
+
+  _ax((r.financials || {}).rows).forEach((row) => push("sec-model", "Model", "Model row", row && row.metric, row && row.driver));
+
+  push("sec-valuation", "Valuation", "Valuation", (r.valuation || {}).sanity_check);
+
+  push("sec-verdict", "Verdict", "Verdict", ns.conviction, ns.conviction_note);
+  _ax(ns.monitorables).forEach((m) => push("sec-verdict", "Verdict", "Monitorable", m));
+  _ax(ns.rerating_triggers).forEach((m) => push("sec-verdict", "Verdict", "Re-rating trigger", m));
+
+  return out;
+}
+
+/** A ~96-char excerpt of `text` centred on the match at [at, at+len), with … elision at cut ends. */
+function snippetAround(text, at, len) {
+  const PAD = 36, MAX = 96;
+  if (text.length <= MAX) return text;
+  let start = Math.max(0, at + Math.floor(len / 2) - Math.floor(MAX / 2));
+  let end = Math.min(text.length, start + MAX);
+  start = Math.max(0, Math.min(start, end - MAX));
+  const core = text.slice(start, end).trim();
+  return (start > 0 ? "… " : "") + core + (end < text.length ? " …" : "");
+}
+
+/**
+ * Rank index entries against a query. Case-insensitive substring match, ranked by a word-boundary bonus,
+ * then match position (earlier = better), then line length. Returns up to `limit`
+ *   { id, section, kind, snippet }
+ * with `snippet` a windowed excerpt for display. PURE; returns [] for a query under 2 chars.
+ */
+export function searchReportIndex(index, query, limit = 10) {
+  const q = _sx(query).toLowerCase();
+  if (q.length < 2 || !Array.isArray(index)) return [];
+  const hits = [];
+  for (const e of index) {
+    if (!e || typeof e.text !== "string") continue;
+    const at = e.text.toLowerCase().indexOf(q);
+    if (at < 0) continue;
+    const boundary = at === 0 || /\W/.test(e.text[at - 1]) ? 0 : 1; // prefer word-start matches
+    hits.push({ e, at, boundary });
+  }
+  hits.sort((a, b) => a.boundary - b.boundary || a.at - b.at || a.e.text.length - b.e.text.length);
+  return hits.slice(0, Math.max(0, limit)).map(({ e, at }) => ({ id: e.id, section: e.section, kind: e.kind, snippet: snippetAround(e.text, at, q.length) }));
+}
+
 const anchor = (id, html) => `<div id="${id}">${html}</div>`;
 
 /**

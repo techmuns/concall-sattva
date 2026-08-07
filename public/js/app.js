@@ -4,7 +4,7 @@
 // watch progress, arrive at the report. Runs are server-side and survive reload / tab switch.
 
 import { qs, qsa, sleep, debounce, escapeHtml, highlightMatch, renderIcons, show, clamp } from "./ui.js";
-import { renderReport, hydrateModel, hydrateProvenance, reportSections } from "./report.js";
+import { renderReport, hydrateModel, hydrateProvenance, reportSections, buildReportSearchIndex, searchReportIndex } from "./report.js";
 import {
   resolveTarget, parseReportHash, pollDecision, STAGES, CHECKLIST_STAGES, stageInfo, sortReports, relativeTime,
   saveInflight, loadInflight, clearInflight,
@@ -452,8 +452,18 @@ function mountReport(report, meta, partial = false) {
           <button id="regen-btn" type="button" class="inline-flex items-center gap-1.5 rounded-full ring-1 ring-inset ring-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-50"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>Regenerate</button>
         </div>
       </div>
-      <div class="sticky top-14 z-20 -mx-6 px-6 py-1 bg-[#f4f2ec]/85 backdrop-blur border-b border-slate-200 mb-6 overflow-x-auto">
-        <nav class="report-nav flex items-center gap-5">${nav}</nav>
+      <div class="sticky top-14 z-20 -mx-6 px-6 py-1.5 bg-[#f4f2ec]/85 backdrop-blur border-b border-slate-200 mb-6">
+        <div class="flex items-center gap-3">
+          <nav class="report-nav flex items-center gap-5 flex-1 min-w-0 overflow-x-auto py-0.5">${nav}</nav>
+          <div id="rsearch-wrap" class="relative shrink-0">
+            <i data-lucide="search" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"></i>
+            <input id="rsearch-input" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rsearch-results" aria-autocomplete="list"
+              placeholder="Search this report"
+              class="w-36 sm:w-52 rounded-full bg-white ring-1 ring-slate-200 focus:ring-2 focus:ring-champagne-500/50 outline-none pl-8 pr-7 py-1.5 text-xs text-slate-700 placeholder:text-slate-400 transition-[width]" />
+            <button id="rsearch-clear" type="button" aria-label="Clear search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+            <ul id="rsearch-results" role="listbox" class="hidden absolute right-0 z-50 mt-2 w-[22rem] max-w-[82vw] max-h-[70vh] overflow-auto rounded-2xl bg-white p-1.5 shadow-2xl ring-1 ring-slate-200/70"></ul>
+          </div>
+        </div>
       </div>
       ${partialNote}
       <div id="report-body">${renderReport(report)}</div>
@@ -466,6 +476,7 @@ function mountReport(report, meta, partial = false) {
   wireExport("#export-xlsx", "Preparing Excel…", () => exportExcel(report), "Couldn't build the workbook — check your connection and try again.");
   qsa(".report-nav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); const el = qs(`#${a.dataset.nav}`); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }));
   wireScrollSpy(sections);
+  wireReportSearch(report);
   renderIcons();
 }
 
@@ -479,6 +490,118 @@ function wireScrollSpy(sections) {
     if (visible[0]) setActive(visible[0].target.id);
   }, { rootMargin: "-45% 0px -50% 0px", threshold: 0 });
   targets.forEach((el) => obs.observe(el));
+}
+
+// ── in-report keyword search ─────────────────────────────────────────────────
+// A "search this report" combobox in the sticky section nav: type a keyword → a live dropdown of
+// matching lines (from the pure buildReportSearchIndex/searchReportIndex in report.js) → click / Enter
+// to jump to that section and flash-highlight the match. Fully guarded; degrades to a no-op if a
+// report has no searchable text. Mirrors the landing type-ahead's keyboard model.
+const rsearch = { open: false, items: [], active: -1 };
+let rEls = {};
+let reportIndex = [];
+let rOutside = null; // the current outside-click handler (removed on each re-mount to avoid leaks)
+
+function wireReportSearch(report) {
+  reportIndex = buildReportSearchIndex(report);
+  rEls = { wrap: qs("#rsearch-wrap"), input: qs("#rsearch-input"), results: qs("#rsearch-results"), clear: qs("#rsearch-clear") };
+  if (!rEls.input) return;
+  rsearch.open = false; rsearch.items = []; rsearch.active = -1;
+  clearReportHit();
+  rEls.input.addEventListener("input", () => { show(rEls.clear, rEls.input.value.length > 0); runReportSearch(rEls.input.value); });
+  rEls.input.addEventListener("focus", () => { if (rEls.input.value.trim()) runReportSearch(rEls.input.value); });
+  rEls.input.addEventListener("keydown", onReportSearchKey);
+  rEls.results.addEventListener("click", (e) => { const it = e.target.closest(".typeahead-item"); if (it) jumpToReportHit(Number(it.dataset.index)); });
+  rEls.results.addEventListener("mouseover", (e) => { const it = e.target.closest(".typeahead-item"); if (it) { rsearch.active = Number(it.dataset.index); paintReportActive(); } });
+  rEls.clear.addEventListener("click", clearReportSearch);
+  if (rOutside) document.removeEventListener("click", rOutside);
+  rOutside = (e) => { if (rEls.results && !rEls.results.contains(e.target) && e.target !== rEls.input) closeReportList(); };
+  document.addEventListener("click", rOutside);
+}
+
+const runReportSearch = debounce((raw) => {
+  const q = raw.trim();
+  if (q.length < 2) { closeReportList(); return; }
+  rsearch.items = searchReportIndex(reportIndex, q, 10);
+  rsearch.active = rsearch.items.length ? 0 : -1;
+  renderReportResults(q);
+}, 120);
+
+function renderReportResults(q) {
+  rsearch.open = true;
+  rEls.input.setAttribute("aria-expanded", "true");
+  if (!rsearch.items.length) {
+    rEls.results.innerHTML = `<li class="px-3 py-3 text-sm text-slate-500 flex items-center gap-2"><i data-lucide="search-x" class="w-4 h-4 text-slate-400"></i>No matches in this report for “${escapeHtml(q)}”.</li>`;
+  } else {
+    rEls.results.innerHTML = rsearch.items.map((it, i) => `
+      <li role="option" data-index="${i}" aria-selected="false" class="typeahead-item cursor-pointer rounded-xl px-3 py-2 flex items-start justify-between gap-3">
+        <span class="min-w-0 text-sm text-slate-700 leading-snug">${highlightMatch(it.snippet, q)}</span>
+        <span class="shrink-0 text-[10px] uppercase tracking-wide text-slate-400 whitespace-nowrap mt-0.5">${escapeHtml(it.section)} · ${escapeHtml(it.kind)}</span>
+      </li>`).join("");
+  }
+  rEls.results.classList.remove("hidden");
+  paintReportActive(); renderIcons();
+}
+function paintReportActive() { qsa(".typeahead-item", rEls.results).forEach((r) => { const on = Number(r.dataset.index) === rsearch.active; r.setAttribute("aria-selected", on ? "true" : "false"); if (on) r.scrollIntoView({ block: "nearest" }); }); }
+function closeReportList() { rsearch.open = false; rsearch.active = -1; if (rEls.results) { rEls.results.classList.add("hidden"); rEls.results.innerHTML = ""; } if (rEls.input) rEls.input.setAttribute("aria-expanded", "false"); }
+function clearReportSearch() { if (!rEls.input) return; rEls.input.value = ""; show(rEls.clear, false); rEls.input.focus(); closeReportList(); clearReportHit(); }
+function onReportSearchKey(e) {
+  if (!rsearch.open && e.key === "ArrowDown") { runReportSearch(rEls.input.value); e.preventDefault(); return; }
+  if (e.key === "ArrowDown") { e.preventDefault(); if (rsearch.items.length) { rsearch.active = clamp(rsearch.active + 1, 0, rsearch.items.length - 1); paintReportActive(); } }
+  else if (e.key === "ArrowUp") { e.preventDefault(); if (rsearch.items.length) { rsearch.active = clamp(rsearch.active - 1, 0, rsearch.items.length - 1); paintReportActive(); } }
+  else if (e.key === "Enter") { e.preventDefault(); if (rsearch.open && rsearch.active >= 0) jumpToReportHit(rsearch.active); }
+  else if (e.key === "Escape") { closeReportList(); rEls.input.blur(); }
+}
+
+function jumpToReportHit(i) {
+  const it = rsearch.items[i]; if (!it) return;
+  const val = rEls.input.value;
+  closeReportList();
+  const sec = qs(`#${it.id}`);
+  if (!sec) return;
+  const mark = highlightInSection(sec, val);
+  (mark || sec).scrollIntoView({ behavior: "smooth", block: mark ? "center" : "start" });
+}
+
+// ── flash-highlight the matched text inside a section (a champagne <mark>, auto-cleared) ──
+let reportHit = null; // the current <mark>, so it can be unwrapped before the next search / clear
+let reportHitTimer = null;
+function clearReportHit() {
+  clearTimeout(reportHitTimer);
+  if (reportHit && reportHit.parentNode) {
+    const parent = reportHit.parentNode;
+    parent.replaceChild(document.createTextNode(reportHit.textContent), reportHit);
+    parent.normalize();
+  }
+  reportHit = null;
+}
+function highlightInSection(sec, query) {
+  clearReportHit();
+  const q = (query || "").trim().toLowerCase();
+  if (!q || !sec) return null;
+  const walker = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !node.nodeValue.toLowerCase().includes(q)) return NodeFilter.FILTER_REJECT;
+      const p = node.parentNode;
+      if (!p) return NodeFilter.FILTER_REJECT;
+      // don't highlight inside the editable model inputs, scripts, or an existing mark
+      if (/^(INPUT|TEXTAREA|SCRIPT|STYLE|MARK)$/.test(p.nodeName)) return NodeFilter.FILTER_REJECT;
+      if (p.closest && p.closest("input,textarea,select")) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const node = walker.nextNode();
+  if (!node) return null;
+  const idx = node.nodeValue.toLowerCase().indexOf(q);
+  const range = document.createRange();
+  range.setStart(node, idx);
+  range.setEnd(node, idx + q.length);
+  const mark = document.createElement("mark");
+  mark.className = "report-hit";
+  try { range.surroundContents(mark); } catch { return null; }
+  reportHit = mark;
+  reportHitTimer = setTimeout(clearReportHit, 4500); // fades the highlight after a few seconds
+  return mark;
 }
 
 // ── export buttons (client-side PDF / Excel from the open report) ──
