@@ -16,6 +16,7 @@ import { TAKEAWAYS_JSON_SCHEMA } from "./lib/model-schema.mjs";
 import { buildFinalizeMessages, assembleKeyTakeaways, validateFull, stripInternal } from "./lib/model-assemble.mjs";
 import { salvageReport } from "./lib/salvage.mjs";
 import { compareReports } from "./lib/callovercall.mjs";
+import { choosePrior } from "./lib/priorquarter.mjs";
 import { kvGet, kvConfigured } from "./lib/kv.mjs";
 import { findOutDir } from "./lib/out.mjs";
 import { log } from "./lib/util.mjs";
@@ -31,23 +32,31 @@ async function readKvReport(key) {
   try { return JSON.parse(raw); } catch { return null; }
 }
 
+/** Read the AUTO baseline extract-prior wrote (pipeline/out/<slug>/prior-report.json); null on absent/unparseable. */
+async function readLocalPrior(dir) {
+  try { return JSON.parse(await readFile(join(dir, "prior-report.json"), "utf8")); } catch { return null; }
+}
+
 /**
- * Diff `current` against the previous quarter's report retained in KV. The stored report:<slug> is the
- * prior when it's a different quarter; on a same-quarter Regenerate we fall back to report-prev:<slug>
- * (kv-put retains the cross-quarter prior there). Any KV error / no prior / same quarter → has_prior:false.
+ * Diff `current` against the previous quarter's report. Preference (choosePrior): a genuine full report
+ * on record in KV of a DIFFERENT quarter (report:<slug>, else the retained report-prev:<slug>) always
+ * wins because it is richer (has a conviction → a real verdict change); otherwise the AUTO baseline
+ * extract-prior built for THIS run's previous quarter (pipeline/out/<slug>/prior-report.json). That
+ * local baseline is why the comparison now appears on the FIRST analysis — no manual prior-quarter run.
+ * KV is optional: with no creds we still diff against the local baseline. Never fails finalize.
  */
-async function computeCallOverCall(current) {
+async function computeCallOverCall(current, dir) {
   const slug = current?.meta?.slug;
   const curQ = current?.meta?.quarter;
-  if (!slug || !kvConfigured()) return { has_prior: false };
-  try {
-    let prior = await readKvReport(`report:${slug}`);
-    if (!prior || prior.meta?.quarter === curQ) prior = await readKvReport(`report-prev:${slug}`);
-    return prior && prior.meta?.quarter && prior.meta.quarter !== curQ ? compareReports(prior, current) : { has_prior: false };
-  } catch (e) {
-    log.warn(`call-over-call skipped (KV read failed): ${e.message}`);
-    return { has_prior: false };
+  if (!slug) return { has_prior: false };
+  let kvCurrent = null, kvPrev = null;
+  if (kvConfigured()) {
+    try { kvCurrent = await readKvReport(`report:${slug}`); kvPrev = await readKvReport(`report-prev:${slug}`); }
+    catch (e) { log.warn(`call-over-call: KV read failed (${e.message}) — falling back to the local baseline`); }
   }
+  const local = await readLocalPrior(dir);
+  const prior = choosePrior({ kvCurrent, kvPrev, local, curQ });
+  return prior ? compareReports(prior, current) : { has_prior: false };
 }
 
 async function main() {
@@ -97,9 +106,9 @@ async function main() {
   // ── call-over-call intelligence (DETERMINISTIC; diffs the retained prior report in KV) ──
   // Part of the validated, published report. Needs a prior on record → populates from the 2nd analysis
   // onward. Any KV problem / no prior / same-quarter regenerate → { has_prior:false }; never fails finalize.
-  withTakeaways.call_over_call = await computeCallOverCall(withTakeaways);
+  withTakeaways.call_over_call = await computeCallOverCall(withTakeaways, dir);
   if (withTakeaways.call_over_call.has_prior) log.ok(`call-over-call vs ${withTakeaways.call_over_call.prior_quarter}: ${withTakeaways.call_over_call.note}`);
-  else log.info("call-over-call: no prior call on record (first analysis / same-quarter / KV unavailable)");
+  else log.info("call-over-call: no prior call on record (no earlier concall found / same-quarter)");
 
   // ── validate the COMPLETE report end-to-end ──
   withTakeaways._step9_finalize = { model, tokens: { in: cost.inTok, out: cost.outTok }, est_cost_usd: Number(cost.usd.toFixed(4)), finalized_at: new Date().toISOString() };

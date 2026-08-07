@@ -120,6 +120,7 @@ jobs:
           node pipeline/test/keywords.test.mjs
           node pipeline/test/catalysts.test.mjs
           node pipeline/test/callovercall.test.mjs
+          node pipeline/test/priorquarter.test.mjs
           node pipeline/test/qa.test.mjs
           node pipeline/test/legacy.test.mjs
           node worker/test/worker.test.mjs
@@ -161,6 +162,23 @@ jobs:
         run: |
           node pipeline/kv-put.mjs progress "$SLUG" extract
           node pipeline/extract-concall.mjs "$COMPANY"
+
+      # Step 7b: AUTO previous-quarter baseline for the "Call vs Last Call" comparison. Runs a single
+      # lean extraction on the prior quarter's concall (fetched alongside the current one in Step 6) so
+      # the client never has to analyse the previous quarter by hand. BEST-EFFORT: continue-on-error so
+      # a baseline miss never fails the main analysis; the step also self-gates when a real prior report
+      # is already on record. CF_* (job env) is only read for that gate.
+      - name: Extract prior quarter — call-over-call baseline (Step 7b)
+        if: ${{ inputs.run_extract }}
+        continue-on-error: true
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'claude' }}
+          CLAUDE_BEDROCK_KEY: ${{ secrets.temp_claude_token }}
+          BEDROCK_REGION: ${{ vars.BEDROCK_REGION }}
+          BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID }}
+        run: node pipeline/extract-prior.mjs "$COMPANY"
 
       # Step 8a: web-grounded C.6 risks + Section D thesis / anti-thesis. Uses OpenAI web_search
       # (Firecrawl search as fallback). Augments the same report.json.

@@ -23,6 +23,8 @@ ok(compareReports(R("Q4FY26"), R("Q4FY26")).has_prior === false, "same quarter �
 ok(compareReports({ meta: {} }, R("Q4FY26")).has_prior === false, "prior with no quarter → has_prior:false");
 ok(compareReports(R("Q3FY26"), R("Q4FY26")).has_prior === true, "different quarter → has_prior:true (prior_quarter carried)");
 ok(compareReports(R("Q3FY26"), R("Q4FY26")).prior_quarter === "Q3FY26", "prior_quarter reported");
+ok(!("prior_auto" in compareReports(R("Q3FY26"), R("Q4FY26"))), "real prior (no _prior_auto) → prior_auto absent");
+{ const p = R("Q3FY26"); p._prior_auto = true; ok(compareReports(p, R("Q4FY26")).prior_auto === true, "auto-baseline prior (_prior_auto) → prior_auto:true surfaced"); }
 
 // ── verdict change (order Buy-watch > Hold-watch > Avoid-watch) ──
 ok(compareReports(R("Q3FY26", { conviction: "Hold-watch" }), R("Q4FY26", { conviction: "Buy-watch" })).verdict_change.direction === "upgrade", "verdict: Hold→Buy = upgrade");

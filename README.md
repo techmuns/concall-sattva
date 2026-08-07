@@ -30,10 +30,11 @@ Cloudflare Worker that also owns the `/api/*` routes.
    share-price return), a **Keywords & Catalysts** section (Sattva's fixed keyword scan + catalysts
    extracted from the call with stage / confidence / timing), a **Q&A — Who Said What** section (the
    substantive analyst question → management answer exchanges with speaker attribution — analyst + firm,
-   the responder, a tone read, and a verbatim quote), a **Call vs Last Call** section (from the 2nd
-   analysis onward — a deterministic diff of verdict plus a **guidance tracker** that tracks every
-   guidance figure by metric & period, its revision this call, and whether last call's promise was
-   delivered), an **editable** financial model + live valuation, and the
+   the responder, a tone read, and a verbatim quote), a **Call vs Last Call** section (shown from the
+   **first** analysis — the pipeline auto-analyses the previous quarter's concall in the same run — a
+   deterministic diff of verdict plus a **guidance tracker** that tracks every guidance figure by metric
+   & period, its revision this call, and whether last call's promise was delivered), an **editable**
+   financial model + live valuation, and the
    verdict. Header actions: **Export PDF**, **Export Excel**, **Regenerate**, and back-to-library — the
    PDF and Excel exports carry every section above (Earnings, Keywords & Catalysts, Q&A, Call vs Last
    Call included). Sections that post-date the template (Earnings, Keywords & Catalysts, Q&A, Call vs
@@ -187,7 +188,7 @@ Each **summary** item (v1):
 | `yoy` | `{ revenue_pct, pat_pct }` (each number \| null) | year-on-year growth for revenue and PAT, from `earnings.yoy` |
 | `surprise` | `{ pat_pct }` (number \| null) | PAT surprise vs analyst consensus, from `earnings.consensus.pat_surprise_pct` (best-effort; null when no estimate was sourced) |
 | `post_result_return_pct` | number \| null | share-price return since results, from `earnings.post_result_return_pct` (best-effort; null when no price was sourced) |
-| `verdict_change` | `{ from, to, direction }` \| null | call-over-call conviction change (`direction` = upgrade/downgrade/unchanged); null on the first analysis or reports without a prior |
+| `verdict_change` | `{ from, to, direction }` \| null | call-over-call conviction change (`direction` = upgrade/downgrade/unchanged); null when neither side carries a conviction. On a first-run **auto baseline** the prior side has no verdict, so `from` is null (reads "— → current") |
 | `guidance_raised` / `guidance_cut` | integer | how many guidance metrics were raised / cut vs the previous quarter's call |
 | `guidance_delivered` / `guidance_missed` | integer | how many of last call's guidance items the reported actuals delivered / missed (conservative — see below) |
 | `upcoming_result` | string \| null | **ESTIMATED** next result date (`YYYY-MM-DD`) — the last `earnings.result_date` (or the concall date) + ~91 days; null when the report has no base date. A deterministic estimate, not a company-confirmed date — the OS labels it as such |
@@ -207,9 +208,20 @@ trigger/expansion-flag shapes on reports without catalysts.
 
 **Call-over-call mechanism.** The `verdict_change` / `guidance_*` signals (and the report's
 `call_over_call` block) come from a DETERMINISTIC diff (no LLM) of the current report against the
-previous quarter's report for the same company. The pipeline **retains the prior report in KV**
-(`report-prev:<slug>`) and diffs against it at finalize, so it populates from the **second analysis of a
-company onward** — the first run reports `call_over_call.has_prior = false` and the feed counts are 0.
+previous quarter's report for the same company. **The client never analyses the previous quarter by
+hand** — the pipeline does it automatically, so the comparison appears on the **very first analysis** of
+a company. Priors are resolved in this order (`choosePrior`): a genuine earlier full report retained in
+KV (`report:<slug>`, else the cross-quarter `report-prev:<slug>` kv-put keeps) — richer, it carries a
+conviction — and otherwise an **auto baseline** built in the same run. The previous quarter's concall is
+listed on the same Screener page, so `fetch-company` downloads it alongside the current one
+(`prev-{transcript,ppt}.txt` + `bundle.prior`) and a lean `extract-prior` step runs a **single**
+extraction over it (guidance + themes only) into `pipeline/out/<slug>/prior-report.json`; finalize diffs
+against that when no real KV prior exists. `extract-prior` **self-gates** — it skips the LLM call when a
+real prior is already on record — so the added cost is a first-run-only, single call, and it is
+best-effort (any miss just means no comparison that run, never a failed analysis). An auto-baseline
+comparison sets `call_over_call.prior_auto = true` and carries **no prior verdict** (the baseline never
+went through the model step); the UI notes this, and the verdict change fills in once that quarter has a
+full analysis on record.
 
 At its core is the **guidance tracker** (`call_over_call.guidance_tracker`): one row per **(metric,
 period)** across the two calls, tracking the **revision** (raised / cut / maintained / restated / new /
@@ -268,6 +280,8 @@ pipeline/                          Node ESM pipeline (fetch → extract → rese
   lib/catalysts.mjs                best-effort concall catalyst extraction (isolated; pure assemble)
   lib/qa.mjs                       best-effort analyst-Q&A "who said what" extraction (isolated; pure assemble)
   lib/callovercall.mjs             compareReports — deterministic call-over-call diff vs the prior quarter (pure)
+  lib/priorquarter.mjs             pickPriorEntry / buildPriorReport / choosePrior — the auto prior-quarter baseline (pure)
+  extract-prior.mjs                lean single-extraction of the previous quarter's concall → prior-report.json (gated, best-effort)
 ```
 
 ## Local development

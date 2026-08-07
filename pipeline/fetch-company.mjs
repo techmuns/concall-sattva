@@ -23,6 +23,7 @@ import { resolveCompany, parseCompanyPage, parseQuarterly } from "./lib/screener
 import { fetchDoc, UA, shouldDegradeToPpt } from "./lib/fetchers.mjs";
 import { extractPdfText } from "./lib/pdf.mjs";
 import { parseYahooChart, postResultReturnPct } from "./lib/returns.mjs";
+import { pickPriorEntry } from "./lib/priorquarter.mjs";
 import { selfCheck } from "./lib/selfcheck.mjs";
 import { kvPut, kvConfigured } from "./lib/kv.mjs";
 import { log, slugify, round, quarterFromDate, quarterFromTitle, expectedQuarter, resolveQuarter } from "./lib/util.mjs";
@@ -182,6 +183,43 @@ async function main() {
     const transcript = await grab("transcript", latest?.transcript);
     const ppt = await grab("ppt", latest?.ppt);
 
+    // ── prior-quarter concall (AUTO call-over-call baseline) ──
+    // The previous quarter's concall is listed on the SAME Screener page. Fetch it too (best-effort) so
+    // extract-prior can build a comparison baseline and the "Call vs Last Call" section appears on the
+    // FIRST analysis — the client never analyses the prior quarter by hand. Any failure → no baseline,
+    // main run unaffected.
+    let prior = null;
+    const priorText = { transcript: null, ppt: null };
+    try {
+      const pick = pickPriorEntry(parsed.concalls.entries, quarter);
+      if (pick) {
+        log.step(`5b. Previous-quarter concall (${pick.quarter}) — call-over-call baseline`);
+        const prevTranscript = await grab("prev-transcript", pick.entry.transcript);
+        const prevPpt = await grab("prev-ppt", pick.entry.ppt);
+        priorText.transcript = prevTranscript?.text || null;
+        priorText.ppt = prevPpt?.text || null;
+        let prevTranscriptAvailable = !!pick.entry.transcript;
+        if (prevTranscriptAvailable && shouldDegradeToPpt(prevTranscript?.text?.trim().length, prevPpt?.text?.trim().length)) {
+          prevTranscriptAvailable = false;
+          diagnostics.notes.push(`prior-quarter PPT-only fallback (${pick.quarter}): transcript unavailable, using its PPT for the baseline.`);
+        }
+        prior = {
+          quarter: pick.quarter,
+          transcript_available: prevTranscriptAvailable,
+          sources: { transcript_url: pick.entry.transcript || null, ppt_url: pick.entry.ppt || null, concall_date: pick.entry.date || null },
+          documents: {
+            transcript: prevTranscript?.text ? { url: prevTranscript.url, chars: prevTranscript.chars, via: prevTranscript.via, file: prevTranscript.file } : null,
+            ppt: prevPpt?.text ? { url: prevPpt.url, chars: prevPpt.chars, via: prevPpt.via, file: prevPpt.file } : null,
+          },
+        };
+        log.ok(`prior baseline ${pick.quarter}: transcript ${priorText.transcript?.length || 0}c · ppt ${priorText.ppt?.length || 0}c`);
+      } else {
+        diagnostics.notes.push("no previous-quarter concall found — call-over-call baseline unavailable this run");
+      }
+    } catch (e) {
+      diagnostics.notes.push(`prior-quarter fetch skipped (non-fatal): ${e.message}`);
+    }
+
     // Degrade to PPT-only rather than HARD-FAIL: Screener listed a transcript but its download failed
     // (broken cert / timeout / blocked host) and we DID get a usable deck. The client still gets a
     // report (Section C derived from the PPT) instead of the scary error screen.
@@ -264,6 +302,9 @@ async function main() {
         transcript: transcript ? { url: transcript.url, chars: transcript.chars, via: transcript.via, file: transcript.file } : null,
         ppt: ppt ? { url: ppt.url, chars: ppt.chars, via: ppt.via, file: ppt.file } : null,
       },
+      // Previous-quarter concall for the AUTO call-over-call baseline (extract-prior reads this + the
+      // prev-*.txt files). null when there's no earlier concall on the Screener page.
+      prior,
       diagnostics,
     };
 
@@ -278,6 +319,9 @@ async function main() {
     await writeFile(join(outDir, "bundle.json"), JSON.stringify(bundle, null, 2));
     if (transcript?.text) await writeFile(join(outDir, "transcript.txt"), transcript.text);
     if (ppt?.text) await writeFile(join(outDir, "ppt.txt"), ppt.text);
+    // Prior-quarter documents for the call-over-call baseline (read by extract-prior).
+    if (priorText.transcript) await writeFile(join(outDir, "prev-transcript.txt"), priorText.transcript);
+    if (priorText.ppt) await writeFile(join(outDir, "prev-ppt.txt"), priorText.ppt);
     // On failure, leave a SPECIFIC, human reason (kv-put error surfaces it) so the client never sees
     // the misleading "may not be resolvable on Screener" when the real cause is a blocked document.
     if (!check.ok) {
@@ -368,6 +412,7 @@ function printSummary(b) {
     ["concall date", b.sources.concall_date || "—"],
     ["transcript", b.documents.transcript ? `${b.documents.transcript.chars} chars via ${b.documents.transcript.via} — ${b.sources.transcript_url}` : (b.meta.transcript_available ? "FAILED to fetch" : "none (PPT-only/absent)")],
     ["ppt", b.documents.ppt ? `${b.documents.ppt.chars} chars via ${b.documents.ppt.via}` : "—"],
+    ["prior concall", b.prior ? `${b.prior.quarter} — transcript ${b.prior.documents?.transcript?.chars ?? "—"}c / ppt ${b.prior.documents?.ppt?.chars ?? "—"}c (call-over-call baseline)` : "none (no earlier concall on page)"],
   ];
   for (const [k, v] of rows) console.log(`  ${k.padEnd(14)} ${v}`);
   console.log(`\n  self-check: ${b.ok ? "PASS ✓" : "FAIL ✗"}`);

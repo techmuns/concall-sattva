@@ -198,6 +198,10 @@ export function compareReports(prior, current) {
   const stance_flips = stanceFlips(pri, cur);
   return {
     has_prior: true,
+    // The prior side is the AUTO baseline (previous quarter analysed in the same run) rather than a
+    // genuine earlier full report → surfaced so the UI can explain the absent verdict change. Omitted
+    // (falsy) for a real prior. `_prior_auto` is set by priorquarter.buildPriorReport.
+    ...(pri._prior_auto ? { prior_auto: true } : {}),
     prior_quarter: priorQ,
     current_quarter: curQ,
     verdict_change,

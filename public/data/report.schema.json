@@ -517,6 +517,7 @@
       "required": ["has_prior"],
       "properties": {
         "has_prior": { "type": "boolean", "description": "True only when a prior-quarter report was on record and diffed." },
+        "prior_auto": { "type": "boolean", "description": "OPTIONAL — true when the prior side is the AUTO baseline the pipeline built by analysing the previous quarter's concall in the same run (rather than a genuine earlier full analysis). An auto baseline carries guidance + themes but no conviction, so verdict_change is null until a full prior run exists." },
         "prior_quarter": { "type": ["string", "null"], "description": "The prior report's quarter (e.g. 'Q3FY26')." },
         "current_quarter": { "type": ["string", "null"], "description": "This report's quarter." },
         "verdict_change": {

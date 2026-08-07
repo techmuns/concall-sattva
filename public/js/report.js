@@ -582,11 +582,18 @@ function callVsLastCallSection(report) {
   ].filter(Boolean).join("");
   const themesBlock = themesRow ? `<div class="mt-6 grid sm:grid-cols-3 gap-4">${themesRow}</div>` : "";
 
+  // When the prior side is the AUTO baseline (previous quarter analysed in the same run, not a genuine
+  // earlier full analysis), it carries guidance + themes but no conviction — so the verdict change is
+  // absent by design. A quiet caption explains why, rather than leaving a mystery "—".
+  const priorAutoNote = c.prior_auto
+    ? `<p class="mb-5 -mt-1 text-xs text-slate-400">Previous quarter (<span class="font-medium text-slate-500">${escapeHtml(dash(c.prior_quarter))}</span>) was auto-analysed for this comparison — its guidance &amp; themes only, with no prior verdict. Guidance revisions, delivery and theme shifts below are fully compared; a prior-side verdict fills in once ${escapeHtml(dash(c.prior_quarter))} has a full analysis on record.</p>`
+    : "";
   const body = `
     <div class="flex flex-wrap items-center justify-between gap-3 mb-4 text-sm text-slate-500">
-      <div>vs <span class="font-semibold text-slate-700">${escapeHtml(dash(c.prior_quarter))}</span></div>
+      <div>vs <span class="font-semibold text-slate-700">${escapeHtml(dash(c.prior_quarter))}</span>${c.prior_auto ? `<span class="ml-2 inline-flex items-center rounded-full bg-slate-100 text-slate-500 px-2 py-0.5 text-[11px] ring-1 ring-inset ring-slate-200">auto baseline</span>` : ""}</div>
       <div class="flex items-center gap-2">Verdict: ${verdictChip}</div>
     </div>
+    ${priorAutoNote}
     ${c.note ? `<p class="mb-5 text-sm text-slate-600">${escapeHtml(c.note)}</p>` : ""}
     ${guidanceBlock}
     ${themesBlock}`;
