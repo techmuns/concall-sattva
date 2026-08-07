@@ -453,13 +453,13 @@ function mountReport(report, meta, partial = false) {
         </div>
       </div>
       <div class="sticky top-14 z-20 -mx-6 px-6 py-1.5 bg-[#f4f2ec]/85 backdrop-blur border-b border-slate-200 mb-6">
-        <div class="flex items-center gap-3">
-          <nav class="report-nav flex items-center gap-5 flex-1 min-w-0 overflow-x-auto py-0.5">${nav}</nav>
-          <div id="rsearch-wrap" class="relative shrink-0">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <nav class="report-nav flex flex-wrap items-center gap-x-4 gap-y-1 flex-1 min-w-0 py-0.5">${nav}</nav>
+          <div id="rsearch-wrap" class="relative shrink-0 ml-auto">
             <i data-lucide="search" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"></i>
             <input id="rsearch-input" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rsearch-results" aria-autocomplete="list"
               placeholder="Search this report"
-              class="w-36 sm:w-52 rounded-full bg-white ring-1 ring-slate-200 focus:ring-2 focus:ring-champagne-500/50 outline-none pl-8 pr-7 py-1.5 text-xs text-slate-700 placeholder:text-slate-400 transition-[width]" />
+              class="w-44 sm:w-52 rounded-full bg-white ring-1 ring-slate-200 focus:ring-2 focus:ring-champagne-500/50 outline-none pl-8 pr-7 py-1.5 text-xs text-slate-700 placeholder:text-slate-400" />
             <button id="rsearch-clear" type="button" aria-label="Clear search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
             <ul id="rsearch-results" role="listbox" class="hidden absolute right-0 z-50 mt-2 w-[22rem] max-w-[82vw] max-h-[70vh] overflow-auto rounded-2xl bg-white p-1.5 shadow-2xl ring-1 ring-slate-200/70"></ul>
           </div>

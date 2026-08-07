@@ -113,10 +113,18 @@ const empty = (msg = "—") => `<p class="text-sm text-slate-400">${escapeHtml(m
 function headerStrip(report) {
   const m = report.meta ?? {};
   const i = m.inputs ?? {};
-  const banner =
-    m.transcript_available === false
-      ? `<div class="mb-4 rounded-xl bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300 px-4 py-2 text-sm font-bold font-mono">[PPT-ONLY — NO TRANSCRIPT]</div>`
-      : "";
+  const src = m.sources ?? {};
+  const hasTranscript = m.transcript_available === true || !!src.transcript_url;
+  const hasPpt = !!src.ppt_url;
+  // A small, honest source chip — NOT a scary full-width "no transcript" banner. It just says what the
+  // analysis is based on: the concall transcript, the investor deck, or both. (A deck-only run is
+  // flagged in a muted amber so the reader knows it's lighter, without alarming them.)
+  const srcPill = (icon, label, amber) =>
+    `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${amber ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-100 text-slate-600 ring-slate-200"}"><i data-lucide="${icon}" class="w-3 h-3"></i>${label}</span>`;
+  const sourceBadge = hasTranscript && hasPpt ? srcPill("file-text", "Concall + PPT", false)
+    : hasTranscript ? srcPill("file-text", "Concall transcript", false)
+    : hasPpt ? srcPill("presentation", "PPT only", true)
+    : "";
   const unconfirmed =
     m.quarter_confirmed === false
       ? `<span class="text-xs text-amber-600 font-medium">(quarter unconfirmed)</span>`
@@ -126,7 +134,6 @@ function headerStrip(report) {
     `<span class="text-slate-500">${escapeHtml(label)} <span class="font-mono text-slate-700">${val}</span></span>`;
   return `
   <section class="fade-in mb-6">
-    ${banner}
     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <h2 class="font-display text-3xl font-bold">${escapeHtml(dash(m.company))}</h2>
       <span class="font-mono text-slate-400">${escapeHtml(dash(m.ticker))}</span>
@@ -134,6 +141,7 @@ function headerStrip(report) {
     <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
       <span class="font-semibold text-slate-700">${escapeHtml(dash(m.quarter))}</span> ${unconfirmed}
       ${concall}
+      ${sourceBadge}
     </div>
     <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
       ${stat("CMP", rupees(i.cmp))}
