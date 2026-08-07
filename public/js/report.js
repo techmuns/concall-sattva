@@ -86,7 +86,7 @@ function sectionCard(title, bodyHtml) {
   return `
   <section class="card fade-in p-6 sm:p-8 mb-6">
     <h3 class="font-display text-lg font-bold mb-4 flex items-center gap-2">
-      <span class="inline-block h-4 w-1 rounded-full" style="background:linear-gradient(180deg,#6366F1,#EC4899)"></span>
+      <span class="inline-block h-4 w-1 rounded-full" style="background:linear-gradient(180deg,#c3a962,#8a6a1c)"></span>
       ${escapeHtml(title)}
     </h3>
     ${bodyHtml}
@@ -151,14 +151,14 @@ function keyTakeaways(report) {
     .map(
       (t) => `
       <li class="flex gap-3">
-        <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full" style="background:linear-gradient(100deg,#6366F1,#EC4899)"></span>
+        <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full" style="background:linear-gradient(100deg,#c3a962,#8a6a1c)"></span>
         <span class="text-slate-700 leading-relaxed">${escapeHtml(t)}</span>
       </li>`
     )
     .join("");
   return `
   <section class="card card-hover fade-in p-6 sm:p-8 mb-8 relative overflow-hidden">
-    <div class="absolute inset-x-0 top-0 h-1" style="background:linear-gradient(100deg,#6366F1,#A855F7 45%,#EC4899 80%)"></div>
+    <div class="absolute inset-x-0 top-0 h-1" style="background:linear-gradient(100deg,#c3a962,#b8923c 45%,#8a6a1c 80%)"></div>
     <div class="flex items-center gap-2 mb-4">
       <i data-lucide="sparkles" class="w-5 h-5 text-fuchsia-500"></i>
       <h2 class="font-display text-xl font-bold brand-gradient">Key Takeaways</h2>
@@ -277,7 +277,7 @@ function aboutSection(report) {
                 <span class="font-mono text-slate-500">${label}</span>
               </div>
               <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
-                <div class="h-full rounded-full" style="width:${w}%;background:linear-gradient(100deg,#6366F1,#A855F7 45%,#EC4899 80%)"></div>
+                <div class="h-full rounded-full" style="width:${w}%;background:linear-gradient(100deg,#c3a962,#b8923c 45%,#8a6a1c 80%)"></div>
               </div>
             </div>`;
         })
@@ -614,7 +614,7 @@ function themesSection(report) {
          <span class="text-slate-700">${escapeHtml(c.tone_shift_vs_last_quarter)}</span>
        </div>`
     : "";
-  return sectionCard("C.2 · Sector &amp; theme commentary", `${toneShift}<div class="space-y-3">${cards}</div>`);
+  return sectionCard("C.2 · Sector & theme commentary", `${toneShift}<div class="space-y-3">${cards}</div>`);
 }
 
 // ── 6 · C.3 Expansion flags ─────────────────────────────────────────────────
@@ -685,8 +685,8 @@ function classificationSection(report) {
     : empty("No classification tags.");
   // Deliberately heavier than the plain .card tables: ring, tinted gradient, left accent.
   return `
-  <section class="fade-in mb-6 rounded-3xl p-6 sm:p-8 ring-2 ring-indigo-100 relative overflow-hidden" style="background:linear-gradient(180deg,#faf9ff,#f5f3ff)">
-    <div class="absolute inset-y-0 left-0 w-1.5" style="background:linear-gradient(180deg,#6366F1,#EC4899)"></div>
+  <section class="fade-in mb-6 rounded-3xl p-6 sm:p-8 ring-2 ring-indigo-100 relative overflow-hidden" style="background:linear-gradient(180deg,#faf8f1,#f4f2ec)">
+    <div class="absolute inset-y-0 left-0 w-1.5" style="background:linear-gradient(180deg,#c3a962,#8a6a1c)"></div>
     <h3 class="font-display text-lg font-bold flex items-center gap-2">
       <i data-lucide="tags" class="w-5 h-5 text-indigo-600"></i>C.5 · Classification
     </h3>
@@ -767,7 +767,7 @@ function analystToneSection(report) {
 
 // ── 12 · D Thesis / Anti-thesis (paired claim ↔ falsifier) ───────────────────
 function pointCard(item, accent, meta) {
-  const dot = accent === "thesis" ? "#10b981" : "#f43f5e";
+  const dot = accent === "thesis" ? "#10b981" : "#ef4444";
   return `
     <div class="rounded-xl border border-slate-100 bg-white/60 p-4">
       <div class="flex items-start gap-2">
@@ -818,7 +818,7 @@ function convictionSection(report) {
   return `
   <section class="fade-in mb-6 rounded-3xl p-6 sm:p-8 ring-2 ${s.ring}" style="background:${s.bg}">
     <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
-      <span class="inline-block h-4 w-1 rounded-full" style="background:linear-gradient(180deg,#6366F1,#EC4899)"></span>G · Conviction
+      <span class="inline-block h-4 w-1 rounded-full" style="background:linear-gradient(180deg,#c3a962,#8a6a1c)"></span>G · Conviction
     </div>
     <div class="flex items-center gap-3 mt-2 mb-3">
       <i data-lucide="${s.icon}" class="w-7 h-7 ${s.text}"></i>
@@ -1095,7 +1095,7 @@ function financialModelSection(report) {
   const head = `
     <div class="flex items-center justify-between gap-3 mb-4">
       <h3 class="font-display text-lg font-bold flex items-center gap-2">
-        <span class="inline-block h-4 w-1 rounded-full" style="background:linear-gradient(180deg,#6366F1,#EC4899)"></span>
+        <span class="inline-block h-4 w-1 rounded-full" style="background:linear-gradient(180deg,#c3a962,#8a6a1c)"></span>
         E · Financial model <span class="text-sm font-normal text-slate-400">(₹ Cr)</span>
       </h3>
       <div class="flex items-center gap-2">
@@ -1220,7 +1220,7 @@ function sourcesSection(report) {
         .join("")}</ul></div>`
     : "";
   const note = `<p class="text-xs text-slate-400 mt-5 border-t border-slate-100 pt-3">Every sourced fact links to where it came from. Transcript &amp; deck open as PDFs — tap <i data-lucide="search" class="inline w-3 h-3"></i> to copy the exact quote, then Ctrl+F it in the document. Web sources open scrolled to the highlighted line.</p>`;
-  return sectionCard("Sources &amp; provenance", `<div class="grid sm:grid-cols-2 gap-3">${docs}</div>${webList}${note}`);
+  return sectionCard("Sources & provenance", `<div class="grid sm:grid-cols-2 gap-3">${docs}</div>${webList}${note}`);
 }
 
 /** Wire the ⌕ "copy quote to search" buttons (call after renderReport mounts). Copies the verbatim

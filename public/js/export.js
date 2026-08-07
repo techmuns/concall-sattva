@@ -14,12 +14,15 @@
 import { resolveSourceUrl, collectWebSources, hostOf } from "./provenance.js";
 
 // ── brand palette (STEP 12 spec) ─────────────────────────────────────────────
+// Champagne / warm-ink palette — mirrors the Sattva "Investor Cockpit" dashboard so the exported PDF /
+// Excel match the on-screen report. `indigo/violet/magenta` are kept as keys (used as the 3-stop brand
+// rule + band fills) but now carry champagne golds; buy/hold/avoid stay the gain/amber/loss semantics.
 export const BRAND = {
-  indigo: "#6366F1", violet: "#A855F7", magenta: "#EC4899",
-  ink: "#1E293B", muted: "#64748B",
-  tintIndigo: "#EEF2FF", tintViolet: "#F5F3FF",
-  buy: "#059669", hold: "#F59E0B", avoid: "#EF4444",
-  hair: "#E6E8F0", white: "#FFFFFF",
+  indigo: "#B8923C", violet: "#C3A962", magenta: "#D9C48F", // champagne deep → mid → bright
+  ink: "#1A1830", muted: "#6B6880",
+  tintIndigo: "#F8F2E2", tintViolet: "#FAF8F1",             // pale champagne · ivory inset
+  buy: "#047857", hold: "#F59E0B", avoid: "#EF4444",        // gain · amber · loss
+  hair: "#E4DDCD", white: "#FFFFFF",
 };
 export const DISCLAIMER = "Research observation, not investment advice — not a SEBI-registered recommendation.";
 

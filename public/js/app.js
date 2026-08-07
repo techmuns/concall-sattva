@@ -452,7 +452,7 @@ function mountReport(report, meta, partial = false) {
           <button id="regen-btn" type="button" class="inline-flex items-center gap-1.5 rounded-full ring-1 ring-inset ring-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-50"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>Regenerate</button>
         </div>
       </div>
-      <div class="sticky top-14 z-20 -mx-6 px-6 py-1 bg-[#FBFAFF]/85 backdrop-blur border-b border-slate-100 mb-6 overflow-x-auto">
+      <div class="sticky top-14 z-20 -mx-6 px-6 py-1 bg-[#f4f2ec]/85 backdrop-blur border-b border-slate-200 mb-6 overflow-x-auto">
         <nav class="report-nav flex items-center gap-5">${nav}</nav>
       </div>
       ${partialNote}
