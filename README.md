@@ -31,8 +31,9 @@ Cloudflare Worker that also owns the `/api/*` routes.
    extracted from the call with stage / confidence / timing), a **Q&A — Who Said What** section (the
    substantive analyst question → management answer exchanges with speaker attribution — analyst + firm,
    the responder, a tone read, and a verbatim quote), a **Call vs Last Call** section (from the 2nd
-   analysis onward — a deterministic diff of verdict, guidance revisions, and guidance
-   delivered-vs-promised vs the prior quarter), an **editable** financial model + live valuation, and the
+   analysis onward — a deterministic diff of verdict plus a **guidance tracker** that tracks every
+   guidance figure by metric & period, its revision this call, and whether last call's promise was
+   delivered), an **editable** financial model + live valuation, and the
    verdict. Header actions: **Export PDF**, **Export Excel**, **Regenerate**, and back-to-library — the
    PDF and Excel exports carry every section above (Earnings, Keywords & Catalysts, Q&A, Call vs Last
    Call included). Sections that post-date the template (Earnings, Keywords & Catalysts, Q&A, Call vs
@@ -209,8 +210,16 @@ trigger/expansion-flag shapes on reports without catalysts.
 previous quarter's report for the same company. The pipeline **retains the prior report in KV**
 (`report-prev:<slug>`) and diffs against it at finalize, so it populates from the **second analysis of a
 company onward** — the first run reports `call_over_call.has_prior = false` and the feed counts are 0.
-Guidance delivered-vs-promised is deliberately conservative (delivered/missed only when a prior
-guidance metric maps cleanly to a reported actual and both numbers parse; otherwise "unclear").
+
+At its core is the **guidance tracker** (`call_over_call.guidance_tracker`): one row per **(metric,
+period)** across the two calls, tracking the **revision** (raised / cut / maintained / restated / new /
+dropped) AND the **delivery** (delivered / missed / pending / unclear) together — so a metric guided for
+two horizons (FY27 vs FY28) is tracked as two independent rows. This is the "track guidance by metric,
+period, revision and delivery; compare each call with the previous call" view, shown on the report's
+**Call vs Last Call** section and in both exports. `guidance_changes` / `guidance_delivery` are kept as
+flat views derived from the tracker for the feed and older consumers. Delivered-vs-promised is
+deliberately conservative (delivered/missed only when a prior guidance metric maps cleanly to a reported
+actual and both numbers parse in the same unit, with a 3% tolerance; otherwise "pending"/"unclear").
 
 **Drill-down:** the OS opens a company by combining this dashboard's origin with the item's
 `report_path` — `<this-dashboard-origin>/#/report/<slug>` (equivalently `origin + report_path`). This

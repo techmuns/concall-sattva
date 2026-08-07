@@ -528,25 +528,45 @@ function callVsLastCallSection(report) {
     ? `${ringChip(`${dash(vc.from)} ${ARROW} ${dash(vc.to)}`, VERDICT_DIR_STYLES[vc.direction] || VERDICT_DIR_STYLES.unchanged)}<span class="text-xs text-slate-400">${escapeHtml(dash(vc.direction))}</span>`
     : `<span class="text-sm text-slate-400">—</span>`;
 
-  const gc = Array.isArray(c.guidance_changes) ? c.guidance_changes : [];
-  const gcBlock = gc.length
-    ? table(["Guidance metric", "Prior → Current", "Change"], gc.map((g) => [
-        `<span class="font-medium text-slate-800">${escapeHtml(dash(g.metric))}</span>`,
-        `<span class="font-mono text-slate-600">${escapeHtml(dash(g.prior_value))} ${ARROW} ${escapeHtml(dash(g.current_value))}</span>`,
-        ringChip(g.change, GUIDANCE_CHANGE_STYLES[g.change] || GUIDANCE_CHANGE_STYLES.maintained),
-      ]))
-    : empty("No guidance changes.");
-
   const fmtN = (v) => (typeof v === "number" && isFinite(v) ? String(v) : "—");
-  const gd = Array.isArray(c.guidance_delivery) ? c.guidance_delivery : [];
-  const gdBlock = gd.length
-    ? table(["Prior guidance", "Horizon", "Guided vs Actual", "Delivery"], gd.map((g) => [
-        `<span class="font-medium text-slate-800">${escapeHtml(dash(g.metric))}</span>`,
-        `<span class="font-mono text-slate-500">${escapeHtml(dash(g.horizon))}</span>`,
-        `<span class="font-mono text-slate-600">${fmtN(g.guided_value)} vs ${fmtN(g.actual_value)}</span>`,
-        ringChip(g.status, DELIVERY_STYLES[g.status] || DELIVERY_STYLES.unclear),
-      ]))
-    : empty("No prior guidance to check.");
+  // The unified guidance tracker — one row per (metric, period), tracking the revision AND the delivery
+  // together (the client's "track guidance by metric, period, revision and delivery"). Legacy
+  // call_over_call blocks (computed before the tracker) fall back to the original two tables.
+  const gt = Array.isArray(c.guidance_tracker) ? c.guidance_tracker : null;
+  let guidanceBlock;
+  if (gt) {
+    const body = gt.length
+      ? table(["Metric", "Period", "Prior → Current", "Revision", "Guided vs Actual", "Delivery"], gt.map((t) => [
+          `<span class="font-medium text-slate-800">${escapeHtml(dash(t.metric))}</span>`,
+          `<span class="font-mono text-slate-500">${escapeHtml(dash(t.period))}</span>`,
+          `<span class="font-mono text-slate-600">${escapeHtml(dash(t.prior_value))} ${ARROW} ${escapeHtml(dash(t.current_value))}</span>`,
+          ringChip(t.revision, GUIDANCE_CHANGE_STYLES[t.revision] || GUIDANCE_CHANGE_STYLES.maintained),
+          `<span class="font-mono text-slate-600">${fmtN(t.guided_value)} vs ${fmtN(t.actual_value)}</span>`,
+          ringChip(t.delivery, DELIVERY_STYLES[t.delivery] || DELIVERY_STYLES.unclear),
+        ]))
+      : empty("No guidance tracked across the two calls.");
+    guidanceBlock = `<div><h4 class="text-sm font-semibold text-slate-600 mb-1">Guidance tracker</h4><p class="text-xs text-slate-400 mb-3">By metric &amp; period — how each figure was revised this call, and whether last call's promise was delivered.</p>${body}</div>`;
+  } else {
+    // legacy fallback: the original split into guidance changes + delivered-vs-promised
+    const gc = Array.isArray(c.guidance_changes) ? c.guidance_changes : [];
+    const gcBlock = gc.length
+      ? table(["Guidance metric", "Prior → Current", "Change"], gc.map((g) => [
+          `<span class="font-medium text-slate-800">${escapeHtml(dash(g.metric))}</span>`,
+          `<span class="font-mono text-slate-600">${escapeHtml(dash(g.prior_value))} ${ARROW} ${escapeHtml(dash(g.current_value))}</span>`,
+          ringChip(g.change, GUIDANCE_CHANGE_STYLES[g.change] || GUIDANCE_CHANGE_STYLES.maintained),
+        ]))
+      : empty("No guidance changes.");
+    const gd = Array.isArray(c.guidance_delivery) ? c.guidance_delivery : [];
+    const gdBlock = gd.length
+      ? table(["Prior guidance", "Horizon", "Guided vs Actual", "Delivery"], gd.map((g) => [
+          `<span class="font-medium text-slate-800">${escapeHtml(dash(g.metric))}</span>`,
+          `<span class="font-mono text-slate-500">${escapeHtml(dash(g.horizon))}</span>`,
+          `<span class="font-mono text-slate-600">${fmtN(g.guided_value)} vs ${fmtN(g.actual_value)}</span>`,
+          ringChip(g.status, DELIVERY_STYLES[g.status] || DELIVERY_STYLES.unclear),
+        ]))
+      : empty("No prior guidance to check.");
+    guidanceBlock = `<div class="mb-6"><h4 class="text-sm font-semibold text-slate-600 mb-3">Guidance changes</h4>${gcBlock}</div><div><h4 class="text-sm font-semibold text-slate-600 mb-3">Guidance delivered vs promised</h4>${gdBlock}</div>`;
+  }
 
   const themeList = (label, items, cls) => (Array.isArray(items) && items.length)
     ? `<div><span class="text-xs font-semibold text-slate-500">${label}</span><div class="mt-1.5 flex flex-wrap gap-1.5">${items.map((t) => `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs ring-1 ring-inset ${cls}">${escapeHtml(dash(t))}</span>`).join("")}</div></div>`
@@ -568,8 +588,7 @@ function callVsLastCallSection(report) {
       <div class="flex items-center gap-2">Verdict: ${verdictChip}</div>
     </div>
     ${c.note ? `<p class="mb-5 text-sm text-slate-600">${escapeHtml(c.note)}</p>` : ""}
-    <div class="mb-6"><h4 class="text-sm font-semibold text-slate-600 mb-3">Guidance changes</h4>${gcBlock}</div>
-    <div><h4 class="text-sm font-semibold text-slate-600 mb-3">Guidance delivered vs promised</h4>${gdBlock}</div>
+    ${guidanceBlock}
     ${themesBlock}`;
   return sectionCard("Call vs Last Call", body);
 }
@@ -1346,7 +1365,11 @@ export function buildReportSearchIndex(report) {
   const coc = r.call_over_call;
   if (coc && coc.has_prior) {
     push("sec-callovercall", "Call vs Last", "Call-over-call", coc.note);
-    _ax(coc.guidance_changes).forEach((g) => push("sec-callovercall", "Call vs Last", "Guidance change", g && g.metric, g && g.change));
+    // Prefer the unified guidance tracker (metric · period · revision · delivery); fall back to the
+    // legacy guidance_changes on older blocks. Makes each tracked guidance line keyword-searchable.
+    const gtrack = _ax(coc.guidance_tracker);
+    (gtrack.length ? gtrack : _ax(coc.guidance_changes)).forEach((g) =>
+      push("sec-callovercall", "Call vs Last", "Guidance", g && g.metric, g && g.period, g && (g.revision || g.change), g && g.delivery));
     _ax(coc.themes_added).forEach((t) => push("sec-callovercall", "Call vs Last", "New theme", t));
     _ax(coc.themes_dropped).forEach((t) => push("sec-callovercall", "Call vs Last", "Dropped theme", t));
   }

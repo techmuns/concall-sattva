@@ -83,6 +83,38 @@ ok(compareReports(R("Q3FY26"), R("Q4FY26")).verdict_change === null, "verdict: n
   ok(near(19.4) === "delivered" && near(19.3) === "missed", "delivery: 3% tolerance boundary (20×0.97 = 19.4)");
 }
 
+// ── UNIFIED GUIDANCE TRACKER — track by (metric, period): revision + delivery in one row ──
+{
+  const c = compareReports(
+    R("Q3FY26", { guidance: [
+      { metric: "Revenue growth", horizon: "FY27", value: "15%" },
+      { metric: "Revenue growth", horizon: "FY28", value: "18%" },
+      { metric: "EBITDA margin", horizon: "FY26", value: "25%" },
+    ] }),
+    R("Q4FY26", { guidance: [
+      { metric: "Revenue growth", horizon: "FY27", value: "18%" }, // raised
+      { metric: "Revenue growth", horizon: "FY28", value: "18%" }, // maintained
+      { metric: "Capex", horizon: "FY27", value: "Rs 500 cr" },    // new
+    ], earnings: { yoy: { revenue_pct: 22 }, reported: { ebitda_margin_pct: 20 } } }),
+  );
+  const gt = c.guidance_tracker;
+  const row = (metric, period) => gt.find((t) => t.metric === metric && t.period === period);
+  ok(Array.isArray(gt) && gt.length === 4, "tracker: one row per (metric, period) across both calls");
+  // a metric guided for TWO periods stays TWO rows (NOT collapsed to one) — the core requirement
+  ok(!!row("Revenue growth", "FY27") && !!row("Revenue growth", "FY28"), "tracker: a metric with two periods → two rows (by metric + period)");
+  ok(row("Revenue growth", "FY27").revision === "raised" && row("Revenue growth", "FY28").revision === "maintained", "tracker: independent revision per period (FY27 raised, FY28 maintained)");
+  // a dropped metric is still delivery-checked against its last-call promise
+  const em = row("EBITDA margin", "FY26");
+  ok(em.revision === "dropped" && em.delivery === "missed" && em.guided_value === 25 && em.actual_value === 20, "tracker: dropped metric still delivery-checked (FY26 due, 20 < 25×0.97 → missed)");
+  // a brand-new guidance this call → new + pending (nothing was promised last call to have delivered)
+  const cap = row("Capex", "FY27");
+  ok(cap.revision === "new" && cap.delivery === "pending" && cap.prior_value === null, "tracker: a new-this-call metric → new + pending");
+  ok(gt.every((t) => t.metric && "period" in t && t.revision && t.delivery && "prior_value" in t && "current_value" in t), "tracker: every row carries metric, period, prior/current, revision, delivery");
+  // the two derived views stay consistent with the tracker
+  ok(c.guidance_changes.length === gt.length && c.guidance_changes.every((g) => "period" in g), "tracker: guidance_changes derived per (metric, period), carrying the period");
+  ok(c.guidance_delivery.length === gt.filter((t) => t.prior_value != null).length, "tracker: guidance_delivery derived from the prior-promised rows");
+}
+
 // ── themes added / dropped + stance flip ──
 {
   const c = compareReports(

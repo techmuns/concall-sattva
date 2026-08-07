@@ -189,6 +189,9 @@ export function reportContent(report) {
         hasPrior: !!co.has_prior,
         priorQuarter: S(co.prior_quarter), currentQuarter: S(co.current_quarter),
         verdictChange: vc ? { from: S(vc.from), to: S(vc.to), direction: S(vc.direction) } : null,
+        // The unified per-(metric, period) guidance tracker (revision + delivery in one row). guided/
+        // actual stay RAW numbers for Excel. guidanceChanges/guidanceDelivery are kept for the fallback.
+        guidanceTracker: arr(co.guidance_tracker).map((t) => ({ metric: S(t && t.metric), period: S(t && t.period), priorValue: S(t && t.prior_value), currentValue: S(t && t.current_value), revision: S(t && t.revision), guidedValue: t && t.guided_value, actualValue: t && t.actual_value, delivery: S(t && t.delivery) })),
         guidanceChanges: arr(co.guidance_changes).map((g) => ({ metric: S(g && g.metric), priorValue: S(g && g.prior_value), currentValue: S(g && g.current_value), change: S(g && g.change) })),
         guidanceDelivery: arr(co.guidance_delivery).map((g) => ({ metric: S(g && g.metric), horizon: S(g && g.horizon), guidedValue: g && g.guided_value, actualValue: g && g.actual_value, status: S(g && g.status) })),
         themesAdded: arr(co.themes_added).map(S), themesDropped: arr(co.themes_dropped).map(S),
@@ -283,10 +286,14 @@ export function buildPdfModel(report) {
     if (co.themesDropped.length) lead.push(`Dropped themes: ${co.themesDropped.join(", ")}.`);
     if (co.note) lead.push(co.note);
     sections.push({ kind: "paragraph", id: "C.12", title: "Call vs Last Call", text: P(lead.join(" ") || "—") });
-    if (co.guidanceChanges.length)
-      sections.push({ kind: "table", id: "C.12a", title: "Guidance Changes vs Last Call", headers: ["Metric", "Prior -> Current", "Change"], colTypes: ["text", "text", "text"], widths: [150, 0, 84], rows: co.guidanceChanges.map((g) => [P(g.metric), P(`${dash(g.priorValue)} -> ${dash(g.currentValue)}`), P(dash(g.change))]) });
-    if (co.guidanceDelivery.length)
-      sections.push({ kind: "table", id: "C.12b", title: "Guidance Delivered vs Promised", headers: ["Metric", "Guided vs Actual", "Status"], colTypes: ["text", "text", "text"], widths: [150, 0, 84], rows: co.guidanceDelivery.map((g) => [P(g.metric), P(`${isNum(g.guidedValue) ? g.guidedValue : "—"} vs ${isNum(g.actualValue) ? g.actualValue : "—"}`), P(dash(g.status))]) });
+    if (co.guidanceTracker.length) {
+      sections.push({ kind: "table", id: "C.12a", title: "Guidance Tracker — metric · period · revision · delivery", headers: ["Metric", "Period", "Prior -> Current", "Revision", "Guided vs Actual", "Delivery"], colTypes: ["text", "text", "wrap", "text", "num", "text"], widths: [104, 48, 0, 60, 82, 58], rows: co.guidanceTracker.map((t) => [P(t.metric), P(dash(t.period)), P(`${dash(t.priorValue)} -> ${dash(t.currentValue)}`), P(dash(t.revision)), P(`${isNum(t.guidedValue) ? t.guidedValue : "—"} vs ${isNum(t.actualValue) ? t.actualValue : "—"}`), P(dash(t.delivery))]) });
+    } else {
+      if (co.guidanceChanges.length)
+        sections.push({ kind: "table", id: "C.12a", title: "Guidance Changes vs Last Call", headers: ["Metric", "Prior -> Current", "Change"], colTypes: ["text", "text", "text"], widths: [150, 0, 84], rows: co.guidanceChanges.map((g) => [P(g.metric), P(`${dash(g.priorValue)} -> ${dash(g.currentValue)}`), P(dash(g.change))]) });
+      if (co.guidanceDelivery.length)
+        sections.push({ kind: "table", id: "C.12b", title: "Guidance Delivered vs Promised", headers: ["Metric", "Guided vs Actual", "Status"], colTypes: ["text", "text", "text"], widths: [150, 0, 84], rows: co.guidanceDelivery.map((g) => [P(g.metric), P(`${isNum(g.guidedValue) ? g.guidedValue : "—"} vs ${isNum(g.actualValue) ? g.actualValue : "—"}`), P(dash(g.status))]) });
+    }
   }
 
   // D · Thesis vs Anti-thesis — two labelled, colour-headed tables (stacked, packed)
@@ -476,16 +483,25 @@ export function buildWorkbookModel(report) {
       ["Dropped themes", co.themesDropped.join(", ") || "—", "text"],
       ["Note", co.note || "—", "text"],
     ] });
-    if (co.guidanceChanges.length)
+    if (co.guidanceTracker.length) {
+      // The unified tracker: metric · period · revision · delivery in one table. Raw guided/actual numbers.
       concall.blocks.push(tbl(
-        ["Guidance metric", "Prior", "Current", "Change"], [{ wide: true }, {}, {}, {}],
-        co.guidanceChanges.map((g) => [g.metric, g.priorValue, g.currentValue, g.change]),
+        ["Metric", "Period", "Prior", "Current", "Revision", "Guided", "Actual", "Delivery"],
+        [{ wide: true }, {}, {}, {}, {}, { align: "right" }, { align: "right" }, {}],
+        co.guidanceTracker.map((t) => [t.metric, t.period, t.priorValue, t.currentValue, t.revision, t.guidedValue, t.actualValue, t.delivery]),
       ));
-    if (co.guidanceDelivery.length)
-      concall.blocks.push(tbl(
-        ["Prior guidance", "Horizon", "Guided", "Actual", "Delivery"], [{ wide: true }, {}, { align: "right" }, { align: "right" }, {}],
-        co.guidanceDelivery.map((g) => [g.metric, g.horizon, g.guidedValue, g.actualValue, g.status]),
-      ));
+    } else {
+      if (co.guidanceChanges.length)
+        concall.blocks.push(tbl(
+          ["Guidance metric", "Prior", "Current", "Change"], [{ wide: true }, {}, {}, {}],
+          co.guidanceChanges.map((g) => [g.metric, g.priorValue, g.currentValue, g.change]),
+        ));
+      if (co.guidanceDelivery.length)
+        concall.blocks.push(tbl(
+          ["Prior guidance", "Horizon", "Guided", "Actual", "Delivery"], [{ wide: true }, {}, { align: "right" }, { align: "right" }, {}],
+          co.guidanceDelivery.map((g) => [g.metric, g.horizon, g.guidedValue, g.actualValue, g.status]),
+        ));
+    }
   }
 
   // 3 · Thesis & Risks

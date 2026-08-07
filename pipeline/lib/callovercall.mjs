@@ -77,50 +77,66 @@ function dueness(horizon, currentFY) {
   return hfy <= currentFY ? "due" : "future";
 }
 
-/** guidance matched by normalised metric → { metric, value, horizon } (first occurrence wins). */
-function guidanceByMetric(report) {
+/** Normalise a guidance PERIOD / horizon for matching across calls ("FY27" / "fy 27" → "fy27"). */
+function normPeriod(s) {
+  return String(s ?? "").toLowerCase().replace(/\s+/g, "").trim();
+}
+
+/** guidance matched by (normalised metric + period) → { metric, period, value } (first occurrence wins).
+ *  Keying on BOTH metric AND period keeps a metric guided for two horizons (FY27 vs FY28) as two rows. */
+function guidanceByMetricPeriod(report) {
   const map = new Map();
   for (const g of arr(report.concall?.guidance)) {
     if (!g || typeof g.metric !== "string") continue;
-    const key = normMetric(g.metric);
-    if (key && !map.has(key)) map.set(key, { metric: g.metric, value: g.value ?? null, horizon: g.horizon ?? null });
+    const mk = normMetric(g.metric);
+    if (!mk) continue;
+    const period = g.horizon != null ? String(g.horizon) : null;
+    const key = `${mk}::${normPeriod(period)}`;
+    if (!map.has(key)) map.set(key, { metric: g.metric, period, value: g.value ?? null });
   }
   return map;
 }
 
-/** guidance revisions: raised|cut|maintained (both parse) | restated (both present) | new | dropped. */
-function guidanceChanges(prior, cur) {
-  const p = guidanceByMetric(prior), c = guidanceByMetric(cur);
-  const out = [];
-  for (const key of new Set([...p.keys(), ...c.keys()])) {
-    const pi = p.get(key), ci = c.get(key);
-    const prior_value = pi ? pi.value : null;
-    const current_value = ci ? ci.value : null;
-    let change;
-    if (pi && ci) {
-      const pn = parseLeadingNumber(prior_value), cn = parseLeadingNumber(current_value);
-      change = pn != null && cn != null ? (cn > pn ? "raised" : cn < pn ? "cut" : "maintained") : "restated";
-    } else change = ci ? "new" : "dropped";
-    out.push({ metric: (ci || pi).metric, prior_value, current_value, change });
-  }
-  return out;
+/** Conservative delivered-vs-promised for ONE prior guidance value + period vs the current actuals.
+ *  Returns { guided_value, actual_value, status } (status = delivered|missed|pending|unclear). */
+function deliveryStatus(priorValue, period, metricNorm, cur, currentFY) {
+  const { actual, unit } = mapGuidanceActual(metricNorm, cur);
+  const actual_value = actual;
+  if (priorValue == null) return { guided_value: null, actual_value, status: "pending" }; // new this call — nothing was promised last call
+  const guided_value = parseLeadingNumber(priorValue);
+  if (unit == null) return { guided_value, actual_value, status: "unclear" };             // metric doesn't map to a reported actual
+  const due = dueness(period, currentFY);
+  if (due === "future") return { guided_value, actual_value, status: "pending" };
+  if (due !== "due" || guided_value == null || actual_value == null) return { guided_value, actual_value, status: "unclear" };
+  return { guided_value, actual_value, status: actual_value >= guided_value * 0.97 ? "delivered" : "missed" };
 }
 
-/** delivered-vs-promised for each PRIOR guidance item vs the CURRENT actuals. Conservative. */
-function guidanceDelivery(prior, cur) {
+/**
+ * The unified GUIDANCE TRACKER — one row per (metric, period) across the prior ∪ current call:
+ *   { metric, period, prior_value, current_value, revision, guided_value, actual_value, delivery }
+ * `revision` is raised|cut|maintained|restated|new|dropped; `delivery` is the conservative
+ * delivered|missed|pending|unclear read of LAST call's promise vs THIS call's reported actuals. This
+ * is the single "track guidance by metric, period, revision and delivery" view the client asked for.
+ */
+function guidanceTracker(prior, cur) {
+  const p = guidanceByMetricPeriod(prior), c = guidanceByMetricPeriod(cur);
   const currentFY = fyOf(cur.meta?.quarter);
-  return arr(prior.concall?.guidance).map((g) => {
-    const metric = g && typeof g.metric === "string" ? g.metric : "";
-    const horizon = g && g.horizon != null ? String(g.horizon) : null;
-    const guided_value = parseLeadingNumber(g?.value);
-    const { actual, unit } = mapGuidanceActual(normMetric(metric), cur);
-    const actual_value = actual;
-    if (unit == null) return { metric, horizon, guided_value, actual_value, status: "unclear" }; // no confident mapping
-    const due = dueness(horizon, currentFY);
-    if (due === "future") return { metric, horizon, guided_value, actual_value, status: "pending" };
-    if (due !== "due" || guided_value == null || actual_value == null) return { metric, horizon, guided_value, actual_value, status: "unclear" };
-    return { metric, horizon, guided_value, actual_value, status: actual_value >= guided_value * 0.97 ? "delivered" : "missed" };
-  });
+  const rows = [];
+  for (const key of new Set([...p.keys(), ...c.keys()])) {
+    const pi = p.get(key), ci = c.get(key);
+    const item = ci || pi;
+    const prior_value = pi ? pi.value : null;
+    const current_value = ci ? ci.value : null;
+    const period = (ci && ci.period != null ? ci.period : (pi && pi.period != null ? pi.period : null));
+    let revision;
+    if (pi && ci) {
+      const pn = parseLeadingNumber(prior_value), cn = parseLeadingNumber(current_value);
+      revision = pn != null && cn != null ? (cn > pn ? "raised" : cn < pn ? "cut" : "maintained") : "restated";
+    } else revision = ci ? "new" : "dropped";
+    const { guided_value, actual_value, status } = deliveryStatus(prior_value, period, normMetric(item.metric), cur, currentFY);
+    rows.push({ metric: item.metric, period, prior_value, current_value, revision, guided_value, actual_value, delivery: status });
+  }
+  return rows;
 }
 
 /** themes present in current-not-prior (added) and prior-not-current (dropped), matched by name. */
@@ -145,18 +161,18 @@ function stanceFlips(prior, cur) {
   return flips;
 }
 
-/** A deterministic one-line summary of the material changes. */
-function buildNote({ verdict_change, guidance_changes, guidance_delivery }) {
+/** A deterministic one-line summary of the material changes, from the unified guidance tracker. */
+function buildNote({ verdict_change, tracker }) {
   const parts = [];
   if (verdict_change?.direction === "upgrade") parts.push(`Upgraded to ${verdict_change.to}`);
   else if (verdict_change?.direction === "downgrade") parts.push(`Downgraded to ${verdict_change.to}`);
   else if (verdict_change) parts.push(`Verdict unchanged (${verdict_change.to ?? "—"})`);
   const g = [];
-  const n = (list, k) => list.filter((x) => x.change === k || x.status === k).length;
-  if (n(guidance_changes, "raised")) g.push(`${n(guidance_changes, "raised")} guidance raised`);
-  if (n(guidance_changes, "cut")) g.push(`${n(guidance_changes, "cut")} guidance cut`);
-  if (n(guidance_delivery, "delivered")) g.push(`${n(guidance_delivery, "delivered")} delivered`);
-  if (n(guidance_delivery, "missed")) g.push(`${n(guidance_delivery, "missed")} missed`);
+  const cnt = (val, prop) => tracker.filter((t) => t[prop] === val).length;
+  if (cnt("raised", "revision")) g.push(`${cnt("raised", "revision")} guidance raised`);
+  if (cnt("cut", "revision")) g.push(`${cnt("cut", "revision")} guidance cut`);
+  if (cnt("delivered", "delivery")) g.push(`${cnt("delivered", "delivery")} delivered`);
+  if (cnt("missed", "delivery")) g.push(`${cnt("missed", "delivery")} missed`);
   if (g.length) parts.push(g.join(", "));
   return parts.join("; ") || "No material call-over-call changes.";
 }
@@ -173,8 +189,11 @@ export function compareReports(prior, current) {
   if (!pri || !priorQ || !curQ || priorQ === curQ) return { has_prior: false };
 
   const verdict_change = verdictChange(pri, cur);
-  const guidance_changes = guidanceChanges(pri, cur);
-  const guidance_delivery = guidanceDelivery(pri, cur);
+  // The unified per-(metric, period) tracker is the source of truth; the two legacy arrays below are
+  // derived from it so the /api/summary feed and older consumers keep working unchanged.
+  const guidance_tracker = guidanceTracker(pri, cur);
+  const guidance_changes = guidance_tracker.map((t) => ({ metric: t.metric, period: t.period, prior_value: t.prior_value, current_value: t.current_value, change: t.revision }));
+  const guidance_delivery = guidance_tracker.filter((t) => t.prior_value != null).map((t) => ({ metric: t.metric, horizon: t.period, guided_value: t.guided_value, actual_value: t.actual_value, status: t.delivery }));
   const { added: themes_added, dropped: themes_dropped } = themesDiff(pri, cur);
   const stance_flips = stanceFlips(pri, cur);
   return {
@@ -182,11 +201,12 @@ export function compareReports(prior, current) {
     prior_quarter: priorQ,
     current_quarter: curQ,
     verdict_change,
+    guidance_tracker,
     guidance_changes,
     guidance_delivery,
     themes_added,
     themes_dropped,
     stance_flips,
-    note: buildNote({ verdict_change, guidance_changes, guidance_delivery }),
+    note: buildNote({ verdict_change, tracker: guidance_tracker }),
   };
 }

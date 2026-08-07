@@ -530,15 +530,35 @@
             "direction": { "type": "string", "enum": ["upgrade", "downgrade", "unchanged"] }
           }
         },
+        "guidance_tracker": {
+          "type": "array",
+          "description": "OPTIONAL — the unified guidance tracker: one row per (metric, period) across the prior and current call, tracking the revision AND the delivery together. This is the primary 'track guidance by metric, period, revision and delivery' view; guidance_changes / guidance_delivery below are derived from it for the feed / older consumers.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["metric", "period", "prior_value", "current_value", "revision", "guided_value", "actual_value", "delivery"],
+            "properties": {
+              "metric": { "type": "string" },
+              "period": { "type": ["string", "null"], "description": "The guidance horizon / period (e.g. 'FY27'), or null." },
+              "prior_value": { "type": ["string", "null"], "description": "The prior call's guidance value string, or null (metric is new this call)." },
+              "current_value": { "type": ["string", "null"], "description": "The current call's guidance value string, or null (metric was dropped this call)." },
+              "revision": { "type": "string", "enum": ["raised", "cut", "maintained", "restated", "new", "dropped"] },
+              "guided_value": { "type": ["number", "null"], "description": "The prior promised number (parsed), or null." },
+              "actual_value": { "type": ["number", "null"], "description": "The current reported actual (parsed), or null." },
+              "delivery": { "type": "string", "enum": ["delivered", "missed", "pending", "unclear"] }
+            }
+          }
+        },
         "guidance_changes": {
           "type": "array",
-          "description": "Per-metric guidance revisions vs the prior call.",
+          "description": "Per-(metric, period) guidance revisions vs the prior call (derived from guidance_tracker).",
           "items": {
             "type": "object",
             "additionalProperties": false,
             "required": ["metric", "prior_value", "current_value", "change"],
             "properties": {
               "metric": { "type": "string" },
+              "period": { "type": ["string", "null"], "description": "The guidance horizon / period, or null." },
               "prior_value": { "type": ["string", "null"], "description": "Prior guidance value string, or null." },
               "current_value": { "type": ["string", "null"], "description": "Current guidance value string, or null." },
               "change": { "type": "string", "enum": ["raised", "cut", "maintained", "restated", "new", "dropped"] }
@@ -547,7 +567,7 @@
         },
         "guidance_delivery": {
           "type": "array",
-          "description": "Conservative delivered-vs-promised for each PRIOR guidance item vs the current actuals.",
+          "description": "Conservative delivered-vs-promised for each PRIOR guidance item vs the current actuals (derived from guidance_tracker).",
           "items": {
             "type": "object",
             "additionalProperties": false,

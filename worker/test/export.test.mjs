@@ -55,6 +55,26 @@ withCoc.call_over_call = {
   themes_added: ["Agrochem thaw"], themes_dropped: [], stance_flips: [], note: "Downgraded to Hold-watch on the margin cut.",
 };
 
+// a report whose call_over_call carries the UNIFIED guidance tracker (metric · period · revision · delivery)
+const withTracker = JSON.parse(JSON.stringify(sample));
+withTracker.call_over_call = {
+  has_prior: true, prior_quarter: "Q3FY26", current_quarter: "Q4FY26",
+  verdict_change: { from: "Buy-watch", to: "Hold-watch", direction: "downgrade" },
+  guidance_tracker: [
+    { metric: "Revenue growth", period: "FY27", prior_value: "15%", current_value: "18%", revision: "raised", guided_value: 15, actual_value: 22, delivery: "pending" },
+    { metric: "EBITDA margin", period: "FY26", prior_value: "25%", current_value: null, revision: "dropped", guided_value: 25, actual_value: 20, delivery: "missed" },
+  ],
+  guidance_changes: [
+    { metric: "Revenue growth", period: "FY27", prior_value: "15%", current_value: "18%", change: "raised" },
+    { metric: "EBITDA margin", period: "FY26", prior_value: "25%", current_value: null, change: "dropped" },
+  ],
+  guidance_delivery: [
+    { metric: "Revenue growth", horizon: "FY27", guided_value: 15, actual_value: 22, status: "pending" },
+    { metric: "EBITDA margin", horizon: "FY26", guided_value: 25, actual_value: 20, status: "missed" },
+  ],
+  themes_added: [], themes_dropped: [], stance_flips: [], note: "Downgraded; 1 raised, 1 missed.",
+};
+
 // ══ exportFilename ══
 ok(exportFilename(sample, "pdf") === "Munshot-ConcallDeepDive-NAVINFLUOR-Q4FY26.pdf", "filename: ticker + quarter → PDF name");
 ok(exportFilename(sample, "xlsx") === "Munshot-ConcallDeepDive-NAVINFLUOR-Q4FY26.xlsx", "filename: xlsx variant");
@@ -86,6 +106,12 @@ ok(ce.earnings.present === false && ce.keywordHits.length === 0 && ce.catalysts.
 const cco = reportContent(withCoc);
 ok(cco.callOverCall.hasPrior === true && cco.callOverCall.verdictChange.direction === "downgrade", "content: call_over_call fixture → hasPrior + verdict change");
 ok(cco.callOverCall.guidanceDelivery[0].guidedValue === 20 && cco.callOverCall.guidanceDelivery[0].actualValue === 22, "content: guidance delivery keeps RAW guided/actual numbers");
+// the unified guidance tracker (metric · period · revision · delivery) flows through reportContent with RAW numbers
+{
+  const ct = reportContent(withTracker).callOverCall.guidanceTracker;
+  ok(ct.length === 2 && ct[0].period === "FY27" && ct[0].revision === "raised" && ct[0].delivery === "pending", "content: guidance_tracker mapped (period + revision + delivery)");
+  ok(ct[0].guidedValue === 15 && ct[0].actualValue === 22, "content: tracker keeps RAW guided/actual numbers");
+}
 
 // ══ buildPdfModel ══
 noThrow(() => buildPdfModel(sample), "pdfModel: builds from the real sample");
@@ -126,7 +152,14 @@ ok(qaSec.rows.length === 3 && /Rohit Nagraj/.test(qaSec.rows[0][0]), "pdfModel: 
 ok(!pmIds.includes("C.12"), "pdfModel: no prior → no Call-over-call section (no phantom)");
 const pmc = buildPdfModel(withCoc);
 const pmcIds = pmc.sections.map((s) => s.id);
-ok(pmcIds.includes("C.12") && pmcIds.includes("C.12a") && pmcIds.includes("C.12b"), "pdfModel: with prior → Call-over-call lead + guidance-changes + delivery sections");
+ok(pmcIds.includes("C.12") && pmcIds.includes("C.12a") && pmcIds.includes("C.12b"), "pdfModel: legacy prior (no tracker) → lead + guidance-changes + delivery sections (fallback)");
+// with the unified tracker, the PDF renders ONE guidance table (metric·period·revision·delivery), not two
+{
+  const pmt = buildPdfModel(withTracker);
+  const t = pmt.sections.find((s) => s.id === "C.12a");
+  ok(t && t.headers.includes("Period") && t.headers.includes("Revision") && t.headers.includes("Delivery"), "pdfModel: tracker → a single Guidance Tracker table with Period + Revision + Delivery columns");
+  ok(t.rows.length === 2 && !pmt.sections.some((s) => s.id === "C.12b"), "pdfModel: tracker replaces the two split tables (no C.12b)");
+}
 ok(/downgrade/.test(pmc.sections.find((s) => s.id === "C.12").text), "pdfModel: Call-over-call lead paragraph states the verdict direction");
 // PPT-only: NONE of the new sections appear (no earnings/keyword/catalyst/qa/coc data → no phantom sections)
 ok(!["B.1", "C.9", "C.10", "C.11", "C.12"].some((id) => pmp.sections.some((s) => s.id === id)), "pdfModel: PPT-only report → none of the new sections (no phantoms)");
@@ -175,7 +208,15 @@ ok(!hasSection(concall, "Call vs Last Call"), "workbookModel: no prior → no Ca
 const wmcConcall = buildWorkbookModel(withCoc).sheets.find((s) => s.name === "Concall");
 ok(hasSection(wmcConcall, "Call vs Last Call"), "workbookModel: with prior → Call vs Last Call section appears");
 const delivTbl = wmcConcall.blocks.find((b) => b.type === "table" && b.headers.includes("Guided"));
-ok(delivTbl && delivTbl.rows[0][2] === 20 && delivTbl.rows[0][3] === 22, "workbookModel: guidance delivery keeps RAW guided/actual numbers");
+ok(delivTbl && delivTbl.rows[0][2] === 20 && delivTbl.rows[0][3] === 22, "workbookModel: guidance delivery keeps RAW guided/actual numbers (fallback)");
+// with the unified tracker, the Concall sheet renders one guidance table with Period/Revision/Delivery + RAW numbers
+{
+  const wtConcall = buildWorkbookModel(withTracker).sheets.find((s) => s.name === "Concall");
+  const trkTbl = wtConcall.blocks.find((b) => b.type === "table" && b.headers.includes("Revision") && b.headers.includes("Delivery"));
+  ok(trkTbl && trkTbl.headers.includes("Period"), "workbookModel: tracker → a guidance table with Period + Revision + Delivery");
+  const gi = trkTbl.headers.indexOf("Guided"), ai = trkTbl.headers.indexOf("Actual");
+  ok(trkTbl.rows[0][gi] === 15 && trkTbl.rows[0][ai] === 22, "workbookModel: tracker keeps RAW guided/actual numbers");
+}
 // PPT-only: none of the new sections (no earnings/keyword/catalyst/qa data → no phantom sections)
 const wmp = buildWorkbookModel(pptOnly);
 ok(!hasSection(wmp.sheets.find((s) => s.name === "Summary"), "Latest Result"), "workbookModel: PPT-only → no Latest Result (no earnings)");
